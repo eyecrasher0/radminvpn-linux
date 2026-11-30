@@ -1,5 +1,4 @@
 import asyncio
-import ctypes
 import hashlib
 import hmac
 from ipaddress import ip_address
@@ -7,8 +6,9 @@ import secrets
 import socket
 import struct
 
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from Cryptodome.Cipher import AES, PKCS1_v1_5
+from Cryptodome.Hash import MD4
+from Cryptodome.PublicKey import RSA
 
 from .codec import ProtocolError
 
@@ -46,22 +46,10 @@ MULTIPLIER = int.from_bytes(sha1(PRIME_BYTES + b"\0" * 191 + b"\5"))
 GROUP_PROOF = bytes(left ^ right for left, right in zip(sha1(PRIME_BYTES), sha1(b"\5"), strict=True))
 
 
-def md4(data):
-    output = ctypes.create_string_buffer(16)
-    if not _md4(data, len(data), output):
-        raise ProtocolError("Could not compute the VPN checksum")
-    return output.raw
-
-
-_md4 = ctypes.CDLL("libcrypto.so.3").MD4
-_md4.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p)
-_md4.restype = ctypes.c_void_p
-
-
 def checksum(data):
     aligned = data + b"\0" * (-len(data) % 8)
     value = sum(word for (word,) in struct.iter_unpack("<Q", aligned)) & UINT64
-    digest = md4(struct.pack("<Q", value))
+    digest = MD4.new(struct.pack("<Q", value)).digest()
     return bytes((first + second) & 0xff for first, second in zip(digest[:8], digest[8:], strict=True))
 
 
@@ -74,24 +62,24 @@ class RecordCipher:
     def rekey(self, key):
         if len(key) != 32:
             raise ProtocolError("Invalid VPN key size")
-        self.key = algorithms.AES(key)
+        self.key = key
 
     def encrypt(self, payload):
         if not 0 < len(payload) <= MAX_FRAME - 24:
             raise ProtocolError("Invalid VPN message length")
         pad = -(len(payload) + 9) % 16
         body = payload + b"\xcc" * pad
-        encryptor = Cipher(self.key, modes.CBC(self.tx_iv)).encryptor()
-        result = encryptor.update(body + checksum(body) + bytes([pad + 9])) + encryptor.finalize()
+        encryptor = AES.new(self.key, AES.MODE_CBC, iv=self.tx_iv)
+        result = encryptor.encrypt(body + checksum(body) + bytes([pad + 9]))
         self.tx_iv = result[-16:]
         return result
 
     def decrypt(self, ciphertext):
         if not ciphertext or len(ciphertext) > MAX_FRAME or len(ciphertext) % 16:
             raise ProtocolError("Invalid encrypted message length")
-        decryptor = Cipher(self.key, modes.CBC(self.rx_iv)).decryptor()
+        decryptor = AES.new(self.key, AES.MODE_CBC, iv=self.rx_iv)
         self.rx_iv = ciphertext[-16:]
-        plain = decryptor.update(ciphertext) + decryptor.finalize()
+        plain = decryptor.decrypt(ciphertext)
         pad = plain[-1]
         if not 9 <= pad <= 24 or pad >= len(plain):
             raise ProtocolError("Invalid VPN message trailer")
@@ -157,8 +145,8 @@ async def open_control_channel(host, port, purpose, rid, credential, modulus=RSA
     try:
         secret = secrets.token_bytes(64)
         marker = struct.pack("<I", 3)
-        public = rsa.RSAPublicNumbers(65537, modulus).public_key()
-        encrypted = public.encrypt(struct.pack("<III", 3, 0x4b, purpose) + secret, padding.PKCS1v15())
+        public = PKCS1_v1_5.new(RSA.construct((modulus, 65537)))
+        encrypted = public.encrypt(struct.pack("<III", 3, 0x4b, purpose) + secret)
         await channel.send(marker)
         await channel.send(encrypted)
         if await channel.receive() != marker:

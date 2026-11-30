@@ -18,9 +18,9 @@ Open **RadminVPN Linux** and authorize creation of the virtual adapter. Your des
 
 ## Experimental Linux builds
 
-On Debian, install the package with `sudo apt install ./radminvpn-linux_0.2.1-1_all.deb`.
+On Debian, install the package with `sudo apt install ./radminvpn-linux_0.2.2-1_all.deb`.
 
-For the portable build, extract the archive and run `./install.sh` and `./install.sh --tap-helper`. It requires Python 3.11+, GTK4, PyGObject, cryptography, OpenSSL with `libcrypto.so.3`, iproute2, iputils, and Polkit.
+For the portable build, extract the archive and run `./install.sh` and `./install.sh --tap-helper`. It requires Python 3.11+, GTK4, PyGObject, PyCryptodome in the `Cryptodome` namespace, iproute2, iputils, and Polkit.
 
 Testing on other Linux distributions is welcome. Send test results or get in touch via [EyeCrasher](https://guns.lol/eyecrasher).
 

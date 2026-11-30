@@ -1,11 +1,11 @@
 pkgname=radminvpn-linux
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Native Linux client for Radmin VPN networks'
 arch=('any')
 url='https://github.com/eyecrasher0/radminvpn-linux'
 license=('GPL-3.0-only')
-depends=('gtk4' 'iproute2' 'iputils' 'openssl' 'polkit' 'python' 'python-cryptography' 'python-gobject')
+depends=('gtk4' 'iproute2' 'iputils' 'polkit' 'python' 'python-gobject' 'python-pycryptodomex')
 optdepends=('polkit-gnome: authorization agent for standalone window managers')
 
 package() {
