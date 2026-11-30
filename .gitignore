@@ -1,0 +1,8 @@
+/.agents/
+/.build/
+/.sober/
+/pkg/
+/src/
+__pycache__/
+*.pyc
+*.pkg.tar.*

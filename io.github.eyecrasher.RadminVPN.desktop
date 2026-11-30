@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RadminVPN Linux
+Exec=radminvpn-linux
+Icon=io.github.eyecrasher.RadminVPN
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=VPN;LAN;Radmin;
+StartupWMClass=io.github.eyecrasher.RadminVPN

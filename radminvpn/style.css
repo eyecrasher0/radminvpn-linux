@@ -1,0 +1,457 @@
+@define-color canvas #0e1621;
+@define-color panel #252e3d;
+@define-color text #f5f7fa;
+@define-color muted #9caebe;
+@define-color edge #1a2532;
+@define-color selection #2b5278;
+@define-color menu #293b4d;
+@define-color turquoise #42a6b9;
+
+.vpn-window,
+.vpn-dialog {
+    color: @text;
+    background-color: @canvas;
+    border: 1px solid #27303b;
+    border-radius: 0;
+    font-family: "Segoe UI", "Liberation Sans", sans-serif;
+    font-size: 11px;
+}
+
+.vpn-header {
+    min-height: 24px;
+    color: @text;
+    background: @panel;
+    border: 0;
+    border-bottom: 1px solid #080e15;
+    border-radius: 0;
+    padding: 0 1px 0 0;
+    box-shadow: 0 1px 2px #090f19;
+}
+
+.vpn-header windowcontrols {
+    border-spacing: 1px;
+    margin: 0;
+}
+
+.vpn-header windowcontrols > button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    min-width: 24px;
+    min-height: 22px;
+    border-radius: 0;
+    color: #d4dce3;
+    background: transparent;
+}
+
+.vpn-header windowcontrols > button image {
+    min-width: 0;
+    min-height: 0;
+    color: inherit;
+    background: transparent;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    -gtk-icon-size: 15px;
+}
+
+.vpn-header windowcontrols > button:hover {
+    background-color: #3c4b5e;
+}
+
+.vpn-header windowcontrols > button.close:hover {
+    background-color: #903842;
+}
+
+.vpn-body {
+    padding: 2px 8px 0;
+}
+
+button.power-button,
+button.identity-action,
+button.network-toggle,
+menubutton.vpn-menu > button {
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    margin: 0;
+    color: inherit;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    outline-offset: -1px;
+}
+
+button.power-button:focus-visible,
+button.identity-action:focus-visible,
+button.network-toggle:focus-visible,
+menubutton.vpn-menu > button:focus-visible {
+    outline-color: #78b9e8;
+    outline-style: solid;
+    outline-width: 1px;
+}
+
+.menubar {
+    min-height: 20px;
+}
+
+menubutton.bar-menu > button {
+    min-height: 20px;
+    padding: 0 3px;
+    border-radius: 1px;
+}
+
+menubutton.bar-menu > button:hover,
+menubutton.bar-menu > button:checked,
+menubutton.chat-menu > button:hover,
+menubutton.chat-menu > button:checked {
+    background-color: @selection;
+}
+
+menubutton.chat-menu > button {
+    min-width: 19px;
+    min-height: 19px;
+    padding: 0 2px;
+    border-radius: 3px;
+}
+
+.vpn-popover > contents {
+    padding: 1px;
+    color: @text;
+    background-color: @menu;
+    border: 1px solid #1d2e3f;
+    border-radius: 0;
+    box-shadow: 1px 2px 3px #090f19;
+}
+
+.menu-items > separator {
+    background-color: #213040;
+    min-height: 1px;
+    margin: 2px 3px;
+}
+
+button.menu-item {
+    min-height: 17px;
+    min-width: 114px;
+    padding: 0 5px 0 12px;
+    border: 0;
+    border-radius: 0;
+    color: @text;
+    background: transparent;
+    box-shadow: none;
+    font-size: 11px;
+    font-weight: normal;
+}
+
+button.menu-item:hover,
+button.menu-item:focus-visible {
+    background-color: #36577b;
+}
+
+button.menu-item:disabled {
+    color: @muted;
+}
+
+.connection-card {
+    min-height: 52px;
+    padding: 6px 6px 6px 7px;
+    border-radius: 5px;
+    border: 1px solid #273140;
+    background-color: @panel;
+}
+
+button.power-button {
+    border-radius: 26px;
+}
+
+button.power-button:hover {
+    background: #4a6074;
+}
+
+button.power-button:disabled {
+    opacity: .7;
+}
+
+.power-legend {
+    color: #f5fcfd;
+    font-weight: bold;
+    font-size: 10px;
+}
+
+.power-legend image {
+    -gtk-icon-shadow: 0 0 2px #b1e8f0;
+}
+
+button.identity-action {
+    border-radius: 2px;
+    font-size: 12px;
+}
+
+button.identity-action:hover label {
+    color: #bbecf4;
+}
+
+.device-name {
+    font-size: 14px;
+    font-weight: bold;
+    color: @turquoise;
+}
+
+.address {
+    font-size: 12px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+.connection-status {
+    color: #ffffff;
+    background-color: #4c5868;
+    border-radius: 7px;
+    padding: 2px 5px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.connection-status.is-online {
+    background-color: #3992a2;
+}
+
+.connection-status.is-connecting {
+    background-color: #38667f;
+}
+
+.connection-status.is-error {
+    background-color: #843e44;
+}
+
+.network-empty {
+    margin-top: 52px;
+    border: 1px solid #435362;
+    border-radius: 8px;
+    padding: 7px;
+    min-width: 160px;
+}
+
+.network-card {
+    padding: 3px 3px 1px;
+    border-radius: 5px;
+    background-color: @panel;
+}
+
+.network-header {
+    border-radius: 9px;
+}
+
+.network-header:hover,
+.network-header.is-selected {
+    background-color: @selection;
+}
+
+.network-card.is-disabled .network-header,
+.network-card.is-disabled .network-name,
+.network-card.is-disabled .peer-name,
+.network-card.is-disabled .peer-address {
+    color: @muted;
+}
+
+.network-card.is-disabled .peer-row > drawingarea {
+    opacity: .45;
+}
+
+button.network-toggle {
+    min-height: 17px;
+    padding: 0 0 0 4px;
+    border-radius: 9px;
+}
+
+.network-name {
+    font-size: 11px;
+    font-weight: bold;
+}
+
+menubutton.network-menu > button {
+    min-width: 18px;
+    min-height: 17px;
+    border-radius: 9px;
+}
+
+menubutton.network-menu > button:hover,
+menubutton.network-menu > button:checked {
+    background-color: #41698c;
+}
+
+.peer-list {
+    padding: 2px 2px 2px 9px;
+}
+
+menubutton.peer-menu > button {
+    min-height: 16px;
+    border-radius: 8px;
+}
+
+menubutton.peer-menu > button:hover,
+menubutton.peer-menu > button:checked {
+    background-color: @selection;
+}
+
+.peer-row {
+    padding: 0 5px 0 3px;
+}
+
+.peer-name,
+.peer-address {
+    font-size: 10px;
+}
+
+.peer-address {
+    padding-left: 3px;
+    min-width: 72px;
+}
+
+.dialog-header {
+    padding-left: 7px;
+}
+
+.dialog-title {
+    font-size: 13px;
+    font-weight: normal;
+}
+
+.dialog-body {
+    padding: 6px 7px 7px;
+}
+
+.dialog-body entry {
+    min-height: 18px;
+    padding: 0 4px;
+    border: 1px solid #223b57;
+    border-radius: 3px;
+    color: @text;
+    background: #2b496b;
+    box-shadow: none;
+    outline: none;
+    font-size: 11px;
+}
+
+.dialog-body entry:focus-within {
+    border-color: #468ac9;
+    box-shadow: inset 0 0 0 1px #335c88;
+}
+
+.dialog-body entry image {
+    -gtk-icon-size: 11px;
+    padding: 0 2px;
+}
+
+.field-label {
+    min-width: 82px;
+}
+
+button.dialog-action {
+    min-height: 20px;
+    min-width: 62px;
+    padding: 0 5px;
+    border: 1px solid #30639b;
+    border-radius: 4px;
+    color: @text;
+    background: #3669a4;
+    box-shadow: none;
+    font-family: "Segoe UI", "Liberation Sans", sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+button.dialog-action:hover {
+    background-color: #3d7aba;
+}
+
+button.dialog-action:focus-visible,
+button.dialog-action.default:focus {
+    outline: 1px solid #b9ddf9;
+    outline-offset: -2px;
+}
+
+button.dialog-action:disabled {
+    color: @muted;
+    background-color: #242e3a;
+    border-color: #242e3a;
+}
+
+.network-tabs > stack {
+    border: 0;
+    border-radius: 3px;
+    color: @text;
+    background-color: #182636;
+}
+
+.network-tabs > stackswitcher {
+    border-spacing: 2px;
+}
+
+.network-tabs > stackswitcher > button {
+    min-height: 19px;
+    min-width: 0;
+    padding: 0 7px;
+    border-radius: 4px 4px 0 0;
+    border: 1px solid #263e59;
+    color: @text;
+    background: #2b496b;
+    background-image: none;
+    box-shadow: none;
+    font-size: 11px;
+}
+
+.network-tabs > stackswitcher > button:checked {
+    background: #182636;
+    border-bottom-color: #182636;
+}
+
+.network-tabs .network-fields,
+.catalog {
+    padding: 6px;
+}
+
+.catalog-columns,
+.catalog-row {
+    padding: 2px 4px;
+}
+
+.catalog-columns {
+    color: @muted;
+    background-color: @panel;
+}
+
+.catalog-list {
+    color: @text;
+    background-color: @canvas;
+}
+
+.catalog-list row:selected {
+    background-color: @selection;
+}
+
+.catalog-status {
+    color: @muted;
+}
+
+.confirm-warning {
+    min-height: 32px;
+    min-width: 32px;
+    color: #ffffff;
+    background-color: #ff792c;
+    border-radius: 16px;
+    font-size: 21px;
+    font-weight: bold;
+}
+
+.confirm-title {
+    font-size: 13px;
+}
+
+.confirm-text,
+.message-text {
+    padding: 2px 0;
+}

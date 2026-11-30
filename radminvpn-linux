@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+project=$(dirname -- "$(readlink -f -- "$0")")
+if [ "$project" = /usr/bin ]; then
+    project=/usr/lib/radminvpn-linux
+fi
+cd -- "$project"
+case "${1:-}" in
+    cli)
+        shift
+        exec /usr/bin/python3 -m radminvpn.cli "$@"
+        ;;
+    --help|-h)
+        printf '%s\n' 'radminvpn-linux [--state-dir DIRECTORY]' 'radminvpn-linux cli --help'
+        ;;
+    *)
+        exec /usr/bin/python3 -m radminvpn.ui "$@"
+        ;;
+esac

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
+  <defs>
+    <radialGradient id="button" cx=".49" cy=".42" r=".61">
+      <stop stop-color="#77899a"/>
+      <stop offset=".59" stop-color="#576c81"/>
+      <stop offset="1" stop-color="#3d5168"/>
+    </radialGradient>
+  </defs>
+  <circle cx="26" cy="26" r="25.5" fill="#627384"/>
+  <circle cx="26" cy="26" r="23.8" fill="#a1b0bc"/>
+  <circle cx="26" cy="26" r="22.75" fill="#d1d9dc"/>
+  <circle cx="26" cy="26" r="21.75" fill="url(#button)"/>
+</svg>
