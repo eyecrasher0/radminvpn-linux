@@ -11,7 +11,9 @@ case "${1:-}" in
         else
             set -- /usr/bin/pkexec /usr/bin/install
         fi
-        if [ -e "$helper" ] && cmp -s "$project/radminvpn/_tap_helper.py" "$helper"; then
+        if [ ! -L "$helper" ] && [ -f "$helper" ] &&
+           [ "$(stat -c '%u:%a' -- "$helper")" = 0:755 ] &&
+           cmp -s "$project/radminvpn/_tap_helper.py" "$helper"; then
             printf '%s\n' 'The Linux TAP helper is already installed.'
             exit 0
         fi

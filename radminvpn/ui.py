@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import gi
@@ -15,6 +17,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
+from .update import Update, install_update, latest_update, restart_service
 
 APP_ID = "io.github.eyecrasher.RadminVPN"
 APP_TITLE = "RadminVPN Linux"
@@ -81,6 +84,7 @@ ReplyHandler = Callable[[dict[str, Any] | None, str | None], None]
 
 class Backend:
     def __init__(self, state_dir: str | None):
+        self.state_dir = state_dir
         self.argv = [sys.executable, "-m", "radminvpn.cli", "--json"]
         if state_dir is not None:
             self.argv.extend(("--state-dir", state_dir))
@@ -430,6 +434,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._operation_running = False
         self._revision = 0
         self._dialog: Gtk.Window | None = None
+        self._pending_update: Update | None = None
         self._cards: dict[str, NetworkCard] = {}
         self._selected: NetworkCard | None = None
         self._power_connected = False
@@ -567,6 +572,8 @@ class MainWindow(Gtk.ApplicationWindow):
         return self.status.state == "online" and self._operation is None
 
     def _closing(self, _window: Gtk.Window) -> bool:
+        if self._operation == "update":
+            return True
         self._closed = True
         GLib.source_remove(self._poll_source)
         return False
@@ -600,6 +607,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 if error is not None:
                     self.status = Status(state="error", name=self.status.name, message=error)
                 self._sync()
+                self._offer_update()
             if self._status_queued:
                 self._fetch_status()
 
@@ -734,6 +742,79 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self._message("About", f"{APP_TITLE} {__version__}")
 
+    def check_for_update(self) -> None:
+        def check() -> None:
+            update = latest_update()
+            if update is not None:
+                GLib.idle_add(self._update_found, update)
+
+        Thread(target=check, daemon=True).start()
+
+    def _update_found(self, update: Update) -> bool:
+        self._pending_update = update
+        return self._offer_update()
+
+    def _offer_update(self) -> bool:
+        if self._closed or self._pending_update is None or self._dialog is not None or self._operation is not None:
+            return GLib.SOURCE_REMOVE
+        update = self._pending_update
+        self._pending_update = None
+        dialog, body = self._dialog_shell("Update Available")
+        message = label(f"Version {update.version} is available. Install it and restart RadminVPN Linux?", "message-text")
+        message.set_wrap(True)
+        body.append(message)
+        accept, later = self._dialog_footer(dialog, body, "Update", "Later")
+        dialog.set_default_widget(later)
+        dialog.set_focus(later)
+
+        def update_application(_button: Gtk.Button) -> None:
+            dialog.close()
+            self._apply_update(update)
+
+        accept.connect("clicked", update_application)
+        dialog.present()
+        return GLib.SOURCE_REMOVE
+
+    def _apply_update(self, update: Update) -> None:
+        dialog, body = self._dialog_shell("Updating RadminVPN Linux")
+        dialog.set_deletable(False)
+        spinner = Gtk.Spinner(spinning=True, halign=Gtk.Align.CENTER)
+        body.append(spinner)
+        message = label(f"Downloading and installing version {update.version}…", "message-text")
+        message.set_wrap(True)
+        body.append(message)
+        self._revision += 1
+        self._operation = "update"
+        self._operation_running = True
+        self._sync()
+        dialog.present()
+
+        def done(launcher: Path | None, error: str | None) -> bool:
+            self._operation_running = False
+            self._operation = None
+            dialog.set_deletable(True)
+            dialog.close()
+            if launcher is None:
+                self._sync()
+                self._fetch_status()
+                self._message("Update Failed", error or "Could not install the update.")
+            else:
+                application = self.get_application()
+                application.restart_launcher = launcher
+                application.quit()
+            return GLib.SOURCE_REMOVE
+
+        def apply() -> None:
+            try:
+                launcher = install_update(update)
+                restart_service(launcher, self.backend.state_dir)
+            except OSError as error:
+                GLib.idle_add(done, None, str(error))
+            else:
+                GLib.idle_add(done, launcher, None)
+
+        Thread(target=apply, daemon=True).start()
+
     def _dialog_shell(self, title: str, width: int = 296) -> tuple[Gtk.Window, Gtk.Box] | None:
         if self._dialog is not None:
             self._dialog.present()
@@ -750,7 +831,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._dialog = dialog
 
         def closed(_window: Gtk.Window) -> bool:
+            if self._operation == "update":
+                return True
             self._dialog = None
+            if self._pending_update is not None:
+                GLib.idle_add(self._offer_update)
             return False
 
         dialog.connect("close-request", closed)
@@ -1088,6 +1173,7 @@ class Application(Gtk.Application):
         flags = Gio.ApplicationFlags.NON_UNIQUE if state_dir else Gio.ApplicationFlags.DEFAULT_FLAGS
         super().__init__(application_id=APP_ID, flags=flags)
         self.backend = Backend(state_dir)
+        self.restart_launcher: Path | None = None
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -1106,6 +1192,7 @@ class Application(Gtk.Application):
         window = self.get_active_window()
         if window is None:
             window = MainWindow(self, self.backend)
+            window.check_for_update()
         window.present()
 
 
@@ -1113,7 +1200,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument("--state-dir", help="VPN state directory")
     options = parser.parse_args(argv)
-    return Application(options.state_dir).run([sys.argv[0]])
+    application = Application(options.state_dir)
+    status = application.run([sys.argv[0]])
+    if application.restart_launcher is not None:
+        launcher = application.restart_launcher
+        args = ["--state-dir", options.state_dir] if options.state_dir is not None else []
+        try:
+            os.execv(launcher, [str(launcher), *args])
+        except OSError as error:
+            print(error, file=sys.stderr)
+            return 1
+    return status
 
 
 if __name__ == "__main__":
