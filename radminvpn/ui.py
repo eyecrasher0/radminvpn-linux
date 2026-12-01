@@ -17,6 +17,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
+from . import i18n
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
 
@@ -164,6 +165,28 @@ def label(text: str = "", style: str | None = None, *, ellipsize: bool = False) 
     return widget
 
 
+class TextBindings:
+    def __init__(self, translate: Callable[[str], str]):
+        self.translate = translate
+        self._bindings: list[tuple[Callable[[str], None], str]] = []
+
+    def bind(self, setter: Callable[[str], None], message: str) -> None:
+        self._bindings.append((setter, message))
+        setter(self.translate(message))
+
+    def label(self, message: str, style: str | None = None, *, ellipsize: bool = False) -> Gtk.Label:
+        widget = label(style=style, ellipsize=ellipsize)
+        self.bind(widget.set_text, message)
+        return widget
+
+    def refresh(self) -> None:
+        for setter, message in self._bindings:
+            setter(self.translate(message))
+
+    def clear(self) -> None:
+        self._bindings.clear()
+
+
 def vertical_box(*, css: str, spacing: int = 0) -> Gtk.Box:
     return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing, css_classes=[css])
 
@@ -189,7 +212,7 @@ def button(text: str, action: Callable[[], None], *, css: str) -> Gtk.Button:
     return widget
 
 
-def window_control(text: str, action: Callable[[], None]) -> Gtk.Button:
+def window_control(text: str, action: Callable[[], None], texts: TextBindings) -> Gtk.Button:
     glyph = Gtk.DrawingArea(content_width=14, content_height=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
 
     def draw(_widget, ctx, width: int, height: int) -> None:
@@ -209,19 +232,23 @@ def window_control(text: str, action: Callable[[], None]) -> Gtk.Button:
 
     glyph.set_draw_func(draw)
     control = Gtk.Button(child=glyph, css_classes=["window-control", text.lower()])
-    control.update_property([Gtk.AccessibleProperty.LABEL], [text])
-    control.set_tooltip_text(text)
+
+    def set_name(translated: str) -> None:
+        control.update_property([Gtk.AccessibleProperty.LABEL], [translated])
+        control.set_tooltip_text(translated)
+
+    texts.bind(set_name, text)
     control.connect("clicked", lambda _button: action())
     return control
 
 
-def titlebar(window: Gtk.Window, title: Gtk.Widget, *, main: bool = False) -> Gtk.WindowHandle:
+def titlebar(window: Gtk.Window, title: Gtk.Widget, texts: TextBindings, *, main: bool = False) -> Gtk.WindowHandle:
     header = Gtk.WindowHandle(css_classes=["vpn-header"] if main else ["vpn-header", "dialog-header"])
     layout = Gtk.CenterBox()
     controls = Gtk.Box(spacing=1)
     if main:
-        controls.append(window_control("Minimize", window.minimize))
-    close = window_control("Close", window.close)
+        controls.append(window_control("Minimize", window.minimize, texts))
+    close = window_control("Close", window.close, texts)
     window.bind_property("deletable", close, "visible", GObject.BindingFlags.SYNC_CREATE)
     controls.append(close)
     layout.set_end_widget(controls)
@@ -235,17 +262,29 @@ def titlebar(window: Gtk.Window, title: Gtk.Widget, *, main: bool = False) -> Gt
 
 
 class Menu(Gtk.MenuButton):
-    def __init__(self, child: Gtk.Widget, description: str, *classes: str):
+    def __init__(
+        self, texts: TextBindings, child: Gtk.Widget, description: str, *classes: str, translate_description: bool = True
+    ):
         super().__init__(child=child, has_frame=False, css_classes=["vpn-menu", *classes])
-        self.update_property([Gtk.AccessibleProperty.LABEL], [description])
+        self.texts = texts
+        if translate_description:
+            texts.bind(self._set_description, description)
+        else:
+            self._set_description(description)
         self.popup_panel = Gtk.Popover(has_arrow=False, css_classes=["vpn-popover"])
         self.items = vertical_box(css="menu-items")
         self.popup_panel.set_child(self.items)
         self.set_popover(self.popup_panel)
 
+    def _set_description(self, description: str) -> None:
+        self.update_property([Gtk.AccessibleProperty.LABEL], [description])
+        child = self.get_child()
+        if isinstance(child, Gtk.Label):
+            child.set_text(description)
+
     def add(self, text: str, action: Callable[[], None] | None = None, key: str = "") -> Gtk.Button:
         item_content = Gtk.Box(spacing=10)
-        title = label(text)
+        title = self.texts.label(text)
         title.set_hexpand(True)
         item_content.append(title)
         if key:
@@ -313,6 +352,8 @@ class NetworkCard(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["network-card"])
         self.window = window
         self.network = network
+        self._texts = TextBindings(window.translate)
+        self._peer_texts = TextBindings(window.translate)
         self._last_peers: tuple[Peer, ...] | None = None
         self._peer_menus: list[tuple[Peer, Gtk.Button, Gtk.Button, Gtk.Button]] = []
         self.header = Gtk.Box(css_classes=["network-header"])
@@ -328,7 +369,7 @@ class NetworkCard(Gtk.Box):
         toggle.connect("clicked", self._toggle)
         self.header.append(toggle)
 
-        menu = Menu(asset("chat.svg", 12, 12), "Network Actions", "network-menu")
+        menu = Menu(self._texts, asset("chat.svg", 12, 12), "Network Actions", "network-menu")
         menu.add("Open Chat")
         menu.separator()
         self.enable = menu.add("Enable Network", lambda: self._change_access(True))
@@ -365,9 +406,9 @@ class NetworkCard(Gtk.Box):
             "Network Properties",
             (
                 ("Network name:", self.network.name),
-                ("Role:", access),
+                ("Role:", self.window.translate(access)),
                 ("Members:", str(len(self.network.peers))),
-                ("Status:", "Enabled" if self.network.enabled else "Disabled"),
+                ("Status:", self.window.translate("Enabled" if self.network.enabled else "Disabled")),
             ),
         )
 
@@ -388,10 +429,15 @@ class NetworkCard(Gtk.Box):
             while child := self.peers.get_first_child():
                 self.peers.remove(child)
             self._peer_menus.clear()
+            self._peer_texts.clear()
             for peer in network.peers:
                 self.peers.append(self._peer_row(peer))
             self._last_peers = network.peers
         self.sync_actions()
+
+    def refresh_language(self) -> None:
+        self._texts.refresh()
+        self._peer_texts.refresh()
 
     def sync_actions(self) -> None:
         can_edit = self.window.can_edit_networks
@@ -413,8 +459,8 @@ class NetworkCard(Gtk.Box):
         address = label(peer.ip, "peer-address")
         address.set_xalign(0)
         body.append(address)
-        menu = Menu(body, peer.name, "peer-menu")
-        menu.set_tooltip_text(peer.transport or ("Online" if peer.online else "Offline"))
+        menu = Menu(self._peer_texts, body, peer.name, "peer-menu", translate_description=False)
+        self._peer_texts.bind(menu.set_tooltip_text, peer.transport or ("Online" if peer.online else "Offline"))
         menu.attach_context(menu, lambda: self.window.select_network(self))
         menu.add("Copy IP Address", lambda: self.window.copy(peer.ip))
         menu.separator()
@@ -431,27 +477,27 @@ class NetworkCard(Gtk.Box):
         return menu
 
     def _member_action(self, command: str, peer: Peer) -> None:
-        title = {
-            "kick": "Remove Member",
-            "grant-admin": "Grant Admin Rights",
-            "revoke-admin": "Revoke Admin Rights",
+        title, question = {
+            "kick": ("Remove Member", "Remove Member ({name})?"),
+            "grant-admin": ("Grant Admin Rights", "Grant Admin Rights ({name})?"),
+            "revoke-admin": ("Revoke Admin Rights", "Revoke Admin Rights ({name})?"),
         }[command]
         self.window.confirm(
             title,
-            f"{title} ({peer.name})?",
+            self.window.translate(question, name=peer.name),
             lambda: self.window.run_command((command, "--", self.network.name, peer.ip)),
         )
 
     def _peer_properties(self, peer: Peer) -> None:
-        state = "Online" if peer.online else "Offline"
+        state = self.window.translate("Online" if peer.online else "Offline")
         fields = [("Name:", peer.name), ("IP address:", peer.ip), ("Status:", state)]
         if peer.transport:
-            fields.append(("Connection:", peer.transport))
+            fields.append(("Connection:", self.window.translate(peer.transport)))
         self.window.properties("Properties", fields)
 
 
 class MainWindow(Gtk.ApplicationWindow):
-    def __init__(self, application: Gtk.Application, backend: Backend):
+    def __init__(self, application: Application, backend: Backend):
         super().__init__(
             application=application,
             title=APP_TITLE,
@@ -461,6 +507,9 @@ class MainWindow(Gtk.ApplicationWindow):
             css_classes=["vpn-window"],
         )
         self.backend = backend
+        self.translate = application.translate
+        self.diagnostic = application.diagnostic
+        self._texts = TextBindings(self.translate)
         self.status = Status()
         self._initial_name = socket.gethostname()
         self._closed = False
@@ -478,7 +527,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         logo = asset("title.svg", 120, 23)
         logo.update_property([Gtk.AccessibleProperty.LABEL], ["Radmin VPN"])
-        self.set_titlebar(titlebar(self, logo, main=True))
+        self.set_titlebar(titlebar(self, logo, self._texts, main=True))
 
         layout = Gtk.Overlay()
         body = vertical_box(css="vpn-body", spacing=4)
@@ -493,20 +542,22 @@ class MainWindow(Gtk.ApplicationWindow):
         empty.set_halign(Gtk.Align.CENTER)
         empty.set_valign(Gtk.Align.START)
         tip = Gtk.Frame(width_request=224, css_classes=["network-tip"])
-        tip.set_label_widget(label("Tip:", "network-tip-title"))
+        tip.set_label_widget(self._texts.label("Tip:", "network-tip-title"))
         hint = Gtk.Label(
-            label="Join the same network to play or chat with a friend",
             wrap=True,
             max_width_chars=37,
             justify=Gtk.Justification.CENTER,
             css_classes=["network-tip-text"],
         )
+        self._texts.bind(hint.set_text, "Join the same network to play or chat with a friend")
         tip.set_child(hint)
         empty.append(tip)
         actions = vertical_box(css="network-empty-actions", spacing=5)
         actions.set_halign(Gtk.Align.CENTER)
-        self.create_button = button(NETWORK_TITLES["create"], lambda: self._network_form("create"), css="dialog-action")
-        self.join_button = button(NETWORK_TITLES["join"], lambda: self._network_form("join"), css="dialog-action")
+        self.create_button = button("", lambda: self._network_form("create"), css="dialog-action")
+        self.join_button = button("", lambda: self._network_form("join"), css="dialog-action")
+        self._texts.bind(self.create_button.set_label, NETWORK_TITLES["create"])
+        self._texts.bind(self.join_button.set_label, NETWORK_TITLES["join"])
         actions.append(self.create_button)
         actions.append(self.join_button)
         empty.append(actions)
@@ -550,17 +601,17 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _menubar(self) -> Gtk.Box:
         strip = Gtk.Box(css_classes=["menubar"])
-        system = Menu(label("System"), "System", "bar-menu")
+        system = Menu(self._texts, label(), "System", "bar-menu")
         system.add("Change Name", self._rename)
         system.add("Settings", self._settings)
         system.separator()
         system.add("Exit", self.close)
         strip.append(system)
-        network = Menu(label("Network"), "Network", "bar-menu")
+        network = Menu(self._texts, label(), "Network", "bar-menu")
         self.create_item = network.add(NETWORK_TITLES["create"], lambda: self._network_form("create"), "Ins")
         self.join_item = network.add(NETWORK_TITLES["join"], lambda: self._network_form("join"), "+")
         strip.append(network)
-        help_menu = Menu(label("Help"), "Help", "bar-menu")
+        help_menu = Menu(self._texts, label(), "Help", "bar-menu")
         help_menu.add("Help", lambda: self._open_url(HELP_URL), "F1")
         help_menu.add("View Log", self._view_log)
         help_menu.separator()
@@ -575,7 +626,7 @@ class MainWindow(Gtk.ApplicationWindow):
         help_menu.add("About…", self._about)
         strip.append(help_menu)
         strip.append(Gtk.Box(hexpand=True))
-        chat = Menu(asset("chat.svg", 12, 12), "Chat", "chat-menu")
+        chat = Menu(self._texts, asset("chat.svg", 12, 12), "Chat", "chat-menu")
         chat.add("Open Chat")
         strip.append(chat)
         return strip
@@ -601,12 +652,12 @@ class MainWindow(Gtk.ApplicationWindow):
         identity.set_valign(Gtk.Align.CENTER)
         self.device_text = label(style="device-name", ellipsize=True)
         self.device = Gtk.Button(child=self.device_text, halign=Gtk.Align.FILL, css_classes=["identity-action"])
-        self.device.set_tooltip_text("Change Name")
+        self._texts.bind(self.device.set_tooltip_text, "Change Name")
         self.device.connect("clicked", lambda _button: self._rename())
         identity.append(self.device)
         self.address = label(style="address", ellipsize=True)
         self.copy_address = Gtk.Button(child=self.address, halign=Gtk.Align.FILL, css_classes=["identity-action"])
-        self.copy_address.set_tooltip_text("Copy IP Address")
+        self._texts.bind(self.copy_address.set_tooltip_text, "Copy IP Address")
         self.copy_address.connect("clicked", lambda _button: self._copy_address())
         identity.append(self.copy_address)
         self.status_text = label(style="connection-status", ellipsize=True)
@@ -679,7 +730,7 @@ class MainWindow(Gtk.ApplicationWindow):
         elif self._operation == "disconnect":
             state, status_text = "connecting", "Disconnecting…"
         connected = state in ("online", "connecting")
-        power_action = "Turn Off" if connected else "Turn On"
+        power_action = self.translate("Turn Off" if connected else "Turn On")
         if self._power_connected != connected:
             self._power_connected = connected
             self.power_background.set_filename(str(ASSETS / ("power.svg" if connected else "power-off.svg")))
@@ -689,11 +740,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.power.set_tooltip_text(power_action)
         self.power.update_property([Gtk.AccessibleProperty.LABEL], [power_action])
         self.status_text.set_css_classes(["connection-status", f"is-{state}"])
-        self.status_text.set_text(status_text)
+        self.status_text.set_text(self.translate(status_text))
         status_detail = self.status.message
         if state == "online" and not self.status.tap and not status_detail:
             status_detail = "The VPN adapter is inactive."
-        self.status_text.set_tooltip_text(status_detail)
+        self.status_text.set_tooltip_text(self.diagnostic(status_detail))
         self.address.set_text(self.status.ip or "")
         self.copy_address.set_sensitive(bool(self.status.ip))
         self.device_text.set_text(self.status.name or self._initial_name)
@@ -813,13 +864,14 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog, body = shell
         scroller = Gtk.ScrolledWindow(min_content_height=220)
         log = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        log.get_buffer().set_text(text or "No VPN activity has been recorded.")
+        log.get_buffer().set_text(text or self.translate("No VPN activity has been recorded."))
         scroller.set_child(log)
         body.append(scroller)
         dialog.present()
 
     def _settings(self) -> None:
-        shell = self._dialog_shell("Settings", 329)
+        texts = TextBindings(self.translate)
+        shell = self._dialog_shell("Settings", 329, texts=texts)
         if shell is None:
             return
         dialog, body = shell
@@ -833,24 +885,28 @@ class MainWindow(Gtk.ApplicationWindow):
         panel.append(stack)
 
         appearance = vertical_box(css="settings-page", spacing=4)
-        appearance.append(label("Choose your color theme"))
+        appearance.append(texts.label("Choose your color theme"))
         application = self.get_application()
         options = {}
         error = label()
         error.set_wrap(True)
+        theme_error = None
 
         def changed(choice: Gtk.CheckButton, theme: str) -> None:
-            if choice.get_active():
+            nonlocal theme_error
+            if choice.get_active() and theme != application.theme:
                 try:
                     application.set_theme(theme)
                 except OSError as problem:
-                    error.set_text(str(problem))
+                    theme_error = str(problem)
                     options[application.theme].set_active(True)
                 else:
-                    error.set_text("")
+                    theme_error = None
+                error.set_text(self.diagnostic(theme_error) or "")
 
         for theme in THEMES:
-            choice = Gtk.CheckButton(label=theme)
+            choice = Gtk.CheckButton()
+            texts.bind(choice.set_label, theme)
             if options:
                 choice.set_group(next(iter(options.values())))
             choice.set_active(theme == application.theme)
@@ -858,12 +914,74 @@ class MainWindow(Gtk.ApplicationWindow):
             appearance.append(choice)
             choice.connect("toggled", changed, theme)
         appearance.append(error)
-        stack.add_titled(appearance, "theme", "Theme")
-        language = vertical_box(css="settings-page", spacing=4)
-        language.append(label("Language"))
-        language.append(label("English"))
-        stack.add_titled(language, "language", "Language")
+        texts.bind(stack.add_titled(appearance, "theme", "").set_title, "Theme")
+
+        def refresh_language() -> None:
+            texts.refresh()
+            error.set_text(self.diagnostic(theme_error) or "")
+            self._texts.refresh()
+            for card in self._cards.values():
+                card.refresh_language()
+            self._sync()
+
+        language = self._language_page(texts, refresh_language)
+        texts.bind(stack.add_titled(language, "language", "").set_title, "Language")
         dialog.present()
+
+    def _language_page(self, texts: TextBindings, refresh_language: Callable[[], None]) -> Gtk.Box:
+        language = vertical_box(css="settings-page", spacing=4)
+        language.append(texts.label("Choose a language"))
+        search = Gtk.SearchEntry()
+        texts.bind(lambda text: search.set_property("placeholder-text", text), "Search languages")
+        language.append(search)
+        choices = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["language-list"])
+        empty = texts.label("No matching languages", "language-muted")
+        empty.set_wrap(True)
+        choices.set_placeholder(empty)
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        scroller.set_child(choices)
+        language.append(scroller)
+        error = label()
+        error.set_wrap(True)
+        language.append(error)
+
+        application = self.get_application()
+        options = {}
+
+        def changed(choice: Gtk.CheckButton, locale: str) -> None:
+            if choice.get_active() and locale != application.language:
+                try:
+                    application.set_language(locale)
+                except OSError as problem:
+                    options[application.language].set_active(True)
+                    error.set_text(self.diagnostic(str(problem)))
+                else:
+                    error.set_text("")
+                    refresh_language()
+
+        for locale, names in i18n.LANGUAGES.items():
+            native, english = names[:2]
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            content.append(label(native))
+            content.append(label(english, "language-muted"))
+            choice = Gtk.CheckButton(child=content)
+            choice.update_property([Gtk.AccessibleProperty.LABEL], [f"{native}, {english}"])
+            if options:
+                choice.set_group(next(iter(options.values())))
+            choice.set_active(locale == application.language)
+            options[locale] = choice
+            choice.connect("toggled", changed, locale)
+            row = Gtk.ListBoxRow(child=choice, activatable=False)
+            row.search_names = tuple(name.casefold() for name in names)
+            choices.append(row)
+
+        def matches(row: Gtk.ListBoxRow) -> bool:
+            query = search.get_text().strip().casefold()
+            return any(query in name for name in row.search_names)
+
+        choices.set_filter_func(matches)
+        search.connect("changed", lambda _entry: choices.invalidate_filter())
+        return language
 
     def check_for_update(self) -> None:
         def check() -> None:
@@ -883,7 +1001,10 @@ class MainWindow(Gtk.ApplicationWindow):
         update = self._pending_update
         self._pending_update = None
         dialog, body = self._dialog_shell("Update Available")
-        message = label(f"Version {update.version} is available. Install it and restart RadminVPN Linux?", "message-text")
+        text = self.translate(
+            "Version {version} is available. Install it and restart RadminVPN Linux?", version=update.version
+        )
+        message = label(text, "message-text")
         message.set_wrap(True)
         body.append(message)
         accept, later = self._dialog_footer(dialog, body, "Update", "Later")
@@ -903,7 +1024,8 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog.set_deletable(False)
         spinner = Gtk.Spinner(spinning=True, halign=Gtk.Align.CENTER)
         body.append(spinner)
-        message = label(f"Downloading and installing version {update.version}…", "message-text")
+        text = self.translate("Downloading and installing version {version}…", version=update.version)
+        message = label(text, "message-text")
         message.set_wrap(True)
         body.append(message)
         self._revision += 1
@@ -920,7 +1042,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if launcher is None:
                 self._sync()
                 self._fetch_status()
-                self._message("Update Failed", error or "Could not install the update.")
+                self._message("Update Failed", self.diagnostic(error or "Could not install the update."))
             else:
                 application = self.get_application()
                 application.restart_launcher = launcher
@@ -937,12 +1059,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
         Thread(target=apply, daemon=True).start()
 
-    def _dialog_shell(self, title: str, width: int = 296) -> tuple[Gtk.Window, Gtk.Box] | None:
+    def _dialog_shell(
+        self, title: str, width: int = 296, *, texts: TextBindings | None = None
+    ) -> tuple[Gtk.Window, Gtk.Box] | None:
         if self._dialog is not None:
             self._dialog.present()
             return None
         dialog = Gtk.Window(
-            title=title,
             transient_for=self,
             modal=True,
             destroy_with_parent=True,
@@ -971,9 +1094,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
         keys.connect("key-pressed", escape)
         dialog.add_controller(keys)
-        title_widget = label(title, "dialog-title", ellipsize=True)
+        texts = texts if texts is not None else TextBindings(self.translate)
+        texts.bind(dialog.set_title, title)
+        title_widget = texts.label(title, "dialog-title", ellipsize=True)
         title_widget.set_hexpand(True)
-        dialog.set_titlebar(titlebar(dialog, title_widget))
+        dialog.set_titlebar(titlebar(dialog, title_widget, texts))
         body = vertical_box(css="dialog-body", spacing=7)
         dialog.set_child(body)
         return dialog, body
@@ -982,11 +1107,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self, dialog: Gtk.Window, body: Gtk.Box, confirm_title: str, cancel_title: str | None = "Cancel"
     ) -> tuple[Gtk.Button, Gtk.Button | None]:
         footer = Gtk.Box(spacing=4, halign=Gtk.Align.END, css_classes=["dialog-footer"])
-        confirm = Gtk.Button(label=confirm_title, css_classes=["dialog-action"])
+        confirm = Gtk.Button(label=self.translate(confirm_title), css_classes=["dialog-action"])
         footer.append(confirm)
         cancel = None
         if cancel_title is not None:
-            cancel = button(cancel_title, dialog.close, css="dialog-action")
+            cancel = button(self.translate(cancel_title), dialog.close, css="dialog-action")
             footer.append(cancel)
         body.append(footer)
         dialog.set_default_widget(confirm)
@@ -1022,9 +1147,8 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog.set_focus(entry)
         dialog.present()
 
-    @staticmethod
-    def _field(fields: Gtk.Grid, row: int, text: str, widget: Gtk.Widget) -> None:
-        caption = label(text, "field-label")
+    def _field(self, fields: Gtk.Grid, row: int, text: str, widget: Gtk.Widget) -> None:
+        caption = label(self.translate(text), "field-label")
         caption.set_mnemonic_widget(widget)
         fields.attach(caption, 0, row, 1, 1)
         widget.set_hexpand(True)
@@ -1051,9 +1175,9 @@ class MainWindow(Gtk.ApplicationWindow):
             tab_panel = vertical_box(css="network-tabs")
             tabs = Gtk.Stack(vhomogeneous=False)
             tab_bar = Gtk.StackSwitcher(stack=tabs, halign=Gtk.Align.START)
-            tabs.add_titled(fields, "private", "Private Network")
-            catalog = Catalog(self.backend)
-            tabs.add_titled(catalog, "public", "Gaming Network")
+            tabs.add_titled(fields, "private", self.translate("Private Network"))
+            catalog = Catalog(self.backend, self.get_application().language)
+            tabs.add_titled(catalog, "public", self.translate("Gaming Network"))
             tabs.set_visible_child_name("private")
             tab_panel.append(tab_bar)
             tab_panel.append(tabs)
@@ -1131,8 +1255,9 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog, body = shell
         fields = Gtk.Grid(column_spacing=8, row_spacing=5)
         for i, (name, value) in enumerate(values):
-            fields.attach(label(name), 0, i, 1, 1)
+            fields.attach(label(self.translate(name)), 0, i, 1, 1)
             field = label(value)
+            field.set_width_chars(24)
             field.set_wrap(True)
             field.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             field.set_selectable(True)
@@ -1145,9 +1270,11 @@ class MainWindow(Gtk.ApplicationWindow):
     def remove_network(self, name: str, *, delete: bool) -> None:
         if not self.can_edit_networks:
             return
-        title = "Delete Network" if delete else "Leave Network"
-        command = "delete" if delete else "leave"
-        self.confirm(title, f'{title} "{name}"?', lambda: self.run_command((command, "--", name)))
+        if delete:
+            command, title, question = "delete", "Delete Network", 'Delete Network "{name}"?'
+        else:
+            command, title, question = "leave", "Leave Network", 'Leave Network "{name}"?'
+        self.confirm(title, self.translate(question, name=name), lambda: self.run_command((command, "--", name)))
 
     def confirm(self, title: str, message: str, action: Callable[[], None]) -> None:
         shell = self._dialog_shell(title, 240)
@@ -1160,7 +1287,7 @@ class MainWindow(Gtk.ApplicationWindow):
         warning.set_valign(Gtk.Align.START)
         content.append(warning)
         text = vertical_box(css="confirm-text", spacing=6)
-        text.append(label("Confirm Action", "confirm-title"))
+        text.append(label(self.translate("Confirm Action"), "confirm-title"))
         question = label(message)
         question.set_wrap(True)
         question.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -1192,30 +1319,31 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog.present()
 
     def _show_error(self, message: str) -> None:
-        self._message("Error", message)
+        self._message("Error", self.diagnostic(message))
 
 
 class Catalog(Gtk.Box):
-    def __init__(self, backend: Backend):
+    def __init__(self, backend: Backend, language: str):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=5, css_classes=["catalog"])
         self.backend = backend
+        self.language = language
         self.closed = False
         self.loaded = False
         self.cursor = 0
         self._request_id = 0
         self._result_query: str | None = None
         self._seen: set[str] = set()
-        self.search = Gtk.SearchEntry(placeholder_text="Search networks")
+        self.search = Gtk.SearchEntry(placeholder_text=self.translate("Search networks"))
         self.search.connect("search-changed", self._new_query)
         self.append(self.search)
         columns = Gtk.Box(css_classes=["catalog-columns"])
-        name = label("Network name")
+        name = label(self.translate("Network name"))
         name.set_hexpand(True)
         columns.append(name)
-        columns.append(label("Members"))
+        columns.append(label(self.translate("Members")))
         self.append(columns)
         self.list = Gtk.ListBox(css_classes=["catalog-list"])
-        self.list.set_placeholder(label("No networks", "catalog-status"))
+        self.list.set_placeholder(label(self.translate("No networks"), "catalog-status"))
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=146)
         scroller.set_child(self.list)
         self.append(scroller)
@@ -1223,10 +1351,13 @@ class Catalog(Gtk.Box):
         self.status = label(style="catalog-status", ellipsize=True)
         self.status.set_hexpand(True)
         status_row.append(self.status)
-        self.more = button("More…", lambda: self._fetch(self.cursor), css="dialog-action")
+        self.more = button(self.translate("More…"), lambda: self._fetch(self.cursor), css="dialog-action")
         self.more.set_visible(False)
         status_row.append(self.more)
         self.append(status_row)
+
+    def translate(self, message: str) -> str:
+        return i18n.translate(self.language, message)
 
     def selection(self) -> str | None:
         row = self.list.get_selected_row()
@@ -1249,15 +1380,16 @@ class Catalog(Gtk.Box):
         self._request_id += 1
         request_id = self._request_id
         query = self.search.get_text()
-        self.status.set_text("Searching…")
+        self.status.set_text(self.translate("Searching…"))
         self.more.set_visible(False)
 
         def complete(result: dict[str, Any] | None, error: str | None) -> None:
             if self.closed or request_id != self._request_id:
                 return
             if error is not None:
-                self.status.set_text(error)
-                self.status.set_tooltip_text(error)
+                detail = i18n.diagnostic(self.language, error)
+                self.status.set_text(detail)
+                self.status.set_tooltip_text(detail)
                 return
             try:
                 networks = result["networks"]
@@ -1269,7 +1401,7 @@ class Catalog(Gtk.Box):
                         self._add_network(name, network["members"])
                         self._seen.add(name)
             except (KeyError, TypeError, ValueError):
-                self.status.set_text(INVALID_RESPONSE)
+                self.status.set_text(i18n.diagnostic(self.language, INVALID_RESPONSE))
                 return
             self.status.set_text("")
             self.status.set_tooltip_text(None)
@@ -1302,6 +1434,12 @@ class Application(Gtk.Application):
         except (OSError, ValueError):
             theme = None
         self.theme = theme if theme in THEMES else "Dark"
+        self.language_file = self.backend.directory / "language.json"
+        try:
+            language = private_json(self.language_file, 64)
+        except (OSError, ValueError):
+            language = None
+        self.language = language if isinstance(language, str) and language in i18n.LANGUAGES else i18n.DEFAULT_LANGUAGE
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -1319,6 +1457,17 @@ class Application(Gtk.Application):
             save_private_json(self.theme_file, theme)
             self.theme = theme
             self.apply_theme()
+
+    def set_language(self, language: str) -> None:
+        if language != self.language:
+            save_private_json(self.language_file, language)
+            self.language = language
+
+    def translate(self, message: str, **values: str) -> str:
+        return i18n.translate(self.language, message, **values)
+
+    def diagnostic(self, message: str | None) -> str | None:
+        return i18n.diagnostic(self.language, message)
 
     def apply_theme(self) -> None:
         display = Gdk.Display.get_default()

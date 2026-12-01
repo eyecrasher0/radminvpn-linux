@@ -487,3 +487,25 @@ button.dialog-action:disabled {
     color: #3fc9e8;
     border-color: #3fc9e8;
 }
+
+.language-list {
+    color: @text;
+    background-color: transparent;
+}
+
+.language-list row,
+.language-list checkbutton {
+    border-radius: 3px;
+}
+
+.language-list row:hover {
+    background-color: @selection;
+}
+
+.language-list checkbutton {
+    padding: 4px 6px;
+}
+
+.language-muted {
+    color: @muted;
+}
