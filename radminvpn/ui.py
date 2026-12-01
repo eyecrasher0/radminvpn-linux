@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .storage import default_directory, private_json, save_private_json
-from .update import Update, install_update, latest_update, restart_service
+from .update import Update, install_update, latest_update
 
 APP_ID = "io.github.eyecrasher.RadminVPN"
 APP_TITLE = "RadminVPN Linux"
@@ -85,7 +85,6 @@ ReplyHandler = Callable[[dict[str, Any] | None, str | None], None]
 
 class Backend:
     def __init__(self, state_dir: str | None):
-        self.state_dir = state_dir
         self.directory = Path(state_dir).expanduser().absolute() if state_dir is not None else default_directory()
         self.argv = [sys.executable, "-m", "radminvpn.cli", "--json"]
         if state_dir is not None:
@@ -931,7 +930,6 @@ class MainWindow(Gtk.ApplicationWindow):
         def apply() -> None:
             try:
                 launcher = install_update(update)
-                restart_service(launcher, self.backend.state_dir)
             except OSError as error:
                 GLib.idle_add(done, None, str(error))
             else:

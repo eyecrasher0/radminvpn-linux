@@ -27,6 +27,7 @@ COORDINATOR = 0x030001C9
 ACTION = 0x0100030C
 CONTEXT = 0x0100034A
 ERROR = 0x010001D2
+DISCONNECT = 0x0000123B
 CURSOR = 0x0200030F
 MANAGEMENT_ACTIONS = {"create": 1, "leave": 3, "kick": 4, "delete": 7, "grant-admin": 8, "revoke-admin": 9}
 
@@ -79,6 +80,17 @@ def registration_redirect(packet):
     return tuple(hosts)
 
 
+def disconnect_detail(packet):
+    reason = packet.get(ERROR, b"")
+    if len(reason) != 4:
+        body = packet.get(DISCONNECT, b"")
+        try:
+            reason = Fields(body).get(ERROR, b"")
+        except ProtocolError:
+            reason = b""
+    return f"reason {int.from_bytes(reason, 'big')}" if len(reason) == 4 else "no reason provided"
+
+
 async def registration_reply(channel, name):
     acknowledged = False
     for _ in range(6):
@@ -98,12 +110,10 @@ async def registration_reply(channel, name):
         if operation == 21:
             acknowledged = True
         elif operation == 16:
-            reason = packet.get(ERROR, b"")
             fields = ", ".join(f"{tag:08x}" for tag in sorted(packet.keys())[:16])
             phase = "after acknowledging registration" if acknowledged else "before acknowledging registration"
             log.info("The server closed the session %s. Reply fields: %s", phase, fields)
-            detail = f"reason {int.from_bytes(reason, 'big')}" if len(reason) == 4 else "no reason provided"
-            raise ProtocolError(f"The VPN server rejected device registration ({detail})")
+            raise ProtocolError(f"The VPN server rejected device registration ({disconnect_detail(packet)})")
         elif operation != 9:
             raise ProtocolError(f"The server rejected VPN registration ({operation})")
     raise ProtocolError("The server did not return a device profile")
@@ -316,6 +326,8 @@ class Control:
                     return control
                 if operation == 21:
                     control.ues = ues_hosts(fields)
+                elif operation == 16:
+                    raise ProtocolError(f"The VPN server rejected the connection ({disconnect_detail(fields)})")
                 elif operation != 9:
                     raise ProtocolError(f"The server rejected the VPN connection ({operation})")
         except BaseException:
@@ -327,7 +339,7 @@ class Control:
             fields = Fields(await self.channel.receive())
             operation = fields.server_op()
             if operation == 16:
-                raise ProtocolError(f"The server disconnected the device ({fields.integer(ERROR, default=0)})")
+                raise ProtocolError(f"The VPN server disconnected the device ({disconnect_detail(fields)})")
             if operation == 38:
                 self.roster.snapshot(fields.nested(ROSTER))
                 refresh()

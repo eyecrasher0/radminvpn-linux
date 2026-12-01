@@ -190,17 +190,3 @@ def install_update(update):
             return install_package(update, archive)
     except (ValueError, EOFError, HTTPException, tarfile.TarError) as error:
         raise OSError(str(error) or "Could not read the update") from error
-
-
-def restart_service(launcher, state_dir):
-    args = [launcher, "cli", "--json"]
-    if state_dir is not None:
-        args.extend(("--state-dir", state_dir))
-    try:
-        status = json.loads(run([*args, "status"]))
-        reconnect = status["result"]["state"] in ("online", "connecting")
-        run([*args, "disconnect"])
-        if reconnect:
-            run([*args, "connect"])
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
