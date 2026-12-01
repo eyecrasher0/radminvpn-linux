@@ -2,6 +2,7 @@ import asyncio
 from collections import deque
 from dataclasses import replace
 from ipaddress import IPv4Address
+import logging
 import secrets
 import socket
 import struct
@@ -28,6 +29,8 @@ CONTEXT = 0x0100034A
 ERROR = 0x010001D2
 CURSOR = 0x0200030F
 MANAGEMENT_ACTIONS = {"create": 1, "leave": 3, "kick": 4, "delete": 7, "grant-admin": 8, "revoke-admin": 9}
+
+log = logging.getLogger("radminvpn.service.registration")
 
 
 def login(name, peer=None):
@@ -77,6 +80,7 @@ def registration_redirect(packet):
 
 
 async def registration_reply(channel, name):
+    acknowledged = False
     for _ in range(6):
         packet = Fields(await channel.receive())
         operation = packet.server_op()
@@ -91,7 +95,16 @@ async def registration_reply(channel, name):
                 response.integer(RID, 8), response.ipv4(VIRTUAL_IP),
                 response.string(0x030001E2), secret.hex(), response.string(DEVICE, default=name),
             )
-        if operation not in (9, 21):
+        if operation == 21:
+            acknowledged = True
+        elif operation == 16:
+            reason = packet.get(ERROR, b"")
+            fields = ", ".join(f"{tag:08x}" for tag in sorted(packet.keys())[:16])
+            phase = "after acknowledging registration" if acknowledged else "before acknowledging registration"
+            log.info("The server closed the session %s. Reply fields: %s", phase, fields)
+            detail = f"reason {int.from_bytes(reason, 'big')}" if len(reason) == 4 else "no reason provided"
+            raise ProtocolError(f"The VPN server rejected device registration ({detail})")
+        elif operation != 9:
             raise ProtocolError(f"The server rejected VPN registration ({operation})")
     raise ProtocolError("The server did not return a device profile")
 
@@ -116,6 +129,7 @@ async def register(name):
         if host in visited:
             continue
         visited.add(host)
+        log.info("Using registration server %s", host)
         try:
             channel = await asyncio.wait_for(
                 open_control_channel(host, CONTROL_PORT, 3, selector, b"rpassword"), timeout=5,
@@ -131,6 +145,7 @@ async def register(name):
         if isinstance(reply, Identity):
             return reply
         redirected = True
+        log.info("Registration redirected to %s", ", ".join(reply))
         pending.extendleft(reversed(reply))
     if redirected:
         raise ProtocolError("The registration servers could not find a working route. Try again later.") from last_error

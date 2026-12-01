@@ -1,5 +1,5 @@
 pkgname=radminvpn-linux
-pkgver=0.2.4
+pkgver=0.2.5
 pkgrel=1
 pkgdesc='Native Linux client for Radmin VPN networks'
 arch=('any')
