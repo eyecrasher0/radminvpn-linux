@@ -1,0 +1,71 @@
+@define-color canvas #edf4fa;
+@define-color panel #d6e5f2;
+@define-color text #1b314a;
+@define-color muted #597087;
+@define-color edge #c4d5e4;
+@define-color selection #c2dcee;
+@define-color menu #e4eff8;
+@define-color turquoise #13718e;
+
+.vpn-window,
+.vpn-dialog {
+    border-color: #b3c7d7;
+}
+
+.vpn-header {
+    border-bottom-color: #b6cadc;
+    box-shadow: 0 1px 2px #bbcbd8;
+}
+
+.vpn-header button.window-control,
+.address {
+    color: #1b314a;
+}
+
+.vpn-header button.window-control.minimize:hover,
+button.menu-item:hover,
+button.menu-item:focus-visible {
+    background-color: #c2dcee;
+}
+
+.connection-card,
+.vpn-popover > contents {
+    border-color: #a9c0d5;
+}
+
+.vpn-popover > contents {
+    box-shadow: 1px 2px 3px #a8bac9;
+}
+
+.menu-items > separator {
+    background-color: #b0c7d8;
+}
+
+.network-tip,
+.network-empty-actions,
+.settings-panel stacksidebar {
+    background-color: #e2edf6;
+    border-color: #b0c7d8;
+}
+
+.network-tabs > stack,
+.network-tabs > stackswitcher > button:checked {
+    color: @text;
+    background-color: #e2edf6;
+}
+
+.vpn-dialog entry {
+    color: @text;
+    background-color: #d7e8f6;
+    border-color: #b0c7d8;
+}
+
+button.dialog-action {
+    color: #fff;
+}
+
+button.dialog-action:disabled {
+    color: @muted;
+    background-color: #d6e3ee;
+    border-color: #c5d4e1;
+}

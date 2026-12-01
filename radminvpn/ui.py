@@ -15,8 +15,9 @@ import gi
 
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
+from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update, restart_service
 
 APP_ID = "io.github.eyecrasher.RadminVPN"
@@ -85,6 +86,7 @@ ReplyHandler = Callable[[dict[str, Any] | None, str | None], None]
 class Backend:
     def __init__(self, state_dir: str | None):
         self.state_dir = state_dir
+        self.directory = Path(state_dir).expanduser().absolute() if state_dir is not None else default_directory()
         self.argv = [sys.executable, "-m", "radminvpn.cli", "--json"]
         if state_dir is not None:
             self.argv.extend(("--state-dir", state_dir))
@@ -145,6 +147,11 @@ class Backend:
 ASSETS = Path(__file__).with_name("assets")
 HELP_URL = "https://www.radmin-vpn.com/help/"
 SUPPORT_URL = "https://guns.lol/eyecrasher"
+ISSUES_URL = "https://github.com/eyecrasher0/radminvpn-linux/issues/new"
+COMMUNITY_URL = "https://radmin-club.com/radmin-vpn/?sort=rating"
+DISCORD_URL = "https://discord.gg/BHsfTuXxMn"
+SERVER_URL = "https://www.radmin.com/download/"
+THEMES = ("Light", "Dark", "Auto")
 NETWORK_TITLES = {"create": "Create Network", "join": "Join Network"}
 NETWORK_COMMANDS = {"create": "Create", "join": "Join"}
 
@@ -183,11 +190,41 @@ def button(text: str, action: Callable[[], None], *, css: str) -> Gtk.Button:
     return widget
 
 
-def titlebar(title: Gtk.Widget, *, main: bool = False) -> Gtk.WindowHandle:
+def window_control(text: str, action: Callable[[], None]) -> Gtk.Button:
+    glyph = Gtk.DrawingArea(content_width=14, content_height=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+
+    def draw(_widget, ctx, width: int, height: int) -> None:
+        ctx.translate(width / 2, height / 2)
+        color = glyph.get_style_context().get_color()
+        ctx.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+        ctx.set_line_width(1.3)
+        if text == "Minimize":
+            ctx.move_to(-4, 0)
+            ctx.line_to(4, 0)
+        else:
+            ctx.move_to(-3.5, -3.5)
+            ctx.line_to(3.5, 3.5)
+            ctx.move_to(3.5, -3.5)
+            ctx.line_to(-3.5, 3.5)
+        ctx.stroke()
+
+    glyph.set_draw_func(draw)
+    control = Gtk.Button(child=glyph, css_classes=["window-control", text.lower()])
+    control.update_property([Gtk.AccessibleProperty.LABEL], [text])
+    control.set_tooltip_text(text)
+    control.connect("clicked", lambda _button: action())
+    return control
+
+
+def titlebar(window: Gtk.Window, title: Gtk.Widget, *, main: bool = False) -> Gtk.WindowHandle:
     header = Gtk.WindowHandle(css_classes=["vpn-header"] if main else ["vpn-header", "dialog-header"])
     layout = Gtk.CenterBox()
-    controls = Gtk.WindowControls(side=Gtk.PackType.END)
-    controls.set_decoration_layout(":minimize,close" if main else ":close")
+    controls = Gtk.Box(spacing=1)
+    if main:
+        controls.append(window_control("Minimize", window.minimize))
+    close = window_control("Close", window.close)
+    window.bind_property("deletable", close, "visible", GObject.BindingFlags.SYNC_CREATE)
+    controls.append(close)
     layout.set_end_widget(controls)
     if main:
         layout.set_start_widget(Gtk.Box(width_request=49))
@@ -442,7 +479,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         logo = asset("title.svg", 120, 23)
         logo.update_property([Gtk.AccessibleProperty.LABEL], ["Radmin VPN"])
-        self.set_titlebar(titlebar(logo, main=True))
+        self.set_titlebar(titlebar(self, logo, main=True))
 
         layout = Gtk.Overlay()
         body = vertical_box(css="vpn-body", spacing=4)
@@ -453,13 +490,27 @@ class MainWindow(Gtk.ApplicationWindow):
         self.networks = vertical_box(css="networks", spacing=4)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.set_child(self.networks)
-        empty = vertical_box(css="network-empty", spacing=4)
+        empty = vertical_box(css="network-empty")
         empty.set_halign(Gtk.Align.CENTER)
         empty.set_valign(Gtk.Align.START)
+        tip = Gtk.Frame(width_request=224, css_classes=["network-tip"])
+        tip.set_label_widget(label("Tip:", "network-tip-title"))
+        hint = Gtk.Label(
+            label="Join the same network to play or chat with a friend",
+            wrap=True,
+            max_width_chars=37,
+            justify=Gtk.Justification.CENTER,
+            css_classes=["network-tip-text"],
+        )
+        tip.set_child(hint)
+        empty.append(tip)
+        actions = vertical_box(css="network-empty-actions", spacing=5)
+        actions.set_halign(Gtk.Align.CENTER)
         self.create_button = button(NETWORK_TITLES["create"], lambda: self._network_form("create"), css="dialog-action")
         self.join_button = button(NETWORK_TITLES["join"], lambda: self._network_form("join"), css="dialog-action")
-        empty.append(self.create_button)
-        empty.append(self.join_button)
+        actions.append(self.create_button)
+        actions.append(self.join_button)
+        empty.append(actions)
         self.network_stack = Gtk.Stack(vexpand=True, vhomogeneous=False)
         self.network_stack.add_named(empty, "empty")
         self.network_stack.add_named(scroller, "networks")
@@ -481,6 +532,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("rename", "<Primary>e", self._rename),
             ("create", "Insert", lambda: self._network_form("create")),
             ("join", "KP_Add", lambda: self._network_form("join")),
+            ("help", "F1", lambda: self._open_url(HELP_URL)),
             ("close", "<Primary>q", self.close),
         )
         for name, key, callback in shortcuts:
@@ -500,9 +552,8 @@ class MainWindow(Gtk.ApplicationWindow):
     def _menubar(self) -> Gtk.Box:
         strip = Gtk.Box(css_classes=["menubar"])
         system = Menu(label("System"), "System", "bar-menu")
-        self.toggle_item = system.add("Turn On", self._toggle_connection)
-        system.add("Change Name…", self._rename)
-        self.copy_item = system.add("Copy IP Address", self._copy_address)
+        system.add("Change Name", self._rename)
+        system.add("Settings", self._settings)
         system.separator()
         system.add("Exit", self.close)
         strip.append(system)
@@ -511,10 +562,18 @@ class MainWindow(Gtk.ApplicationWindow):
         self.join_item = network.add(NETWORK_TITLES["join"], lambda: self._network_form("join"), "+")
         strip.append(network)
         help_menu = Menu(label("Help"), "Help", "bar-menu")
-        help_menu.add("Help", lambda: self._open_url(HELP_URL))
-        help_menu.add("Technical Support", lambda: self._open_url(SUPPORT_URL))
+        help_menu.add("Help", lambda: self._open_url(HELP_URL), "F1")
+        help_menu.add("View Log", self._view_log)
         help_menu.separator()
-        help_menu.add("About", self._about)
+        help_menu.add("Report a Bug", lambda: self._open_url(ISSUES_URL))
+        help_menu.add("Request a Feature", lambda: self._open_url(ISSUES_URL))
+        help_menu.add("Technical Support", lambda: self._open_url(SUPPORT_URL))
+        help_menu.add("Community", lambda: self._open_url(COMMUNITY_URL))
+        help_menu.add("Discord", lambda: self._open_url(DISCORD_URL))
+        help_menu.separator()
+        help_menu.add("Install Radmin Server", lambda: self._open_url(SERVER_URL))
+        help_menu.separator()
+        help_menu.add("About…", self._about)
         strip.append(help_menu)
         strip.append(Gtk.Box(hexpand=True))
         chat = Menu(asset("chat.svg", 12, 12), "Chat", "chat-menu")
@@ -630,8 +689,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.power.set_sensitive(self._operation is None)
         self.power.set_tooltip_text(power_action)
         self.power.update_property([Gtk.AccessibleProperty.LABEL], [power_action])
-        self.toggle_item.get_child().get_first_child().set_text(power_action)
-        self.toggle_item.set_sensitive(self._operation is None)
         self.status_text.set_css_classes(["connection-status", f"is-{state}"])
         self.status_text.set_text(status_text)
         status_detail = self.status.message
@@ -640,7 +697,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.status_text.set_tooltip_text(status_detail)
         self.address.set_text(self.status.ip or "")
         self.copy_address.set_sensitive(bool(self.status.ip))
-        self.copy_item.set_sensitive(bool(self.status.ip))
         self.device_text.set_text(self.status.name or self._initial_name)
         self.device.set_sensitive(self._operation is None)
         for action in (self.create_button, self.join_button, self.create_item, self.join_item):
@@ -741,6 +797,74 @@ class MainWindow(Gtk.ApplicationWindow):
         from . import __version__
 
         self._message("About", f"{APP_TITLE} {__version__}")
+
+    def _view_log(self) -> None:
+        try:
+            descriptor = os.open(self.backend.directory / "service.log", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(descriptor, encoding="utf-8", errors="replace") as source:
+                text = source.read(65536)
+        except FileNotFoundError:
+            text = ""
+        except OSError as error:
+            self._show_error(str(error))
+            return
+        shell = self._dialog_shell("Log", 480)
+        if shell is None:
+            return
+        dialog, body = shell
+        scroller = Gtk.ScrolledWindow(min_content_height=220)
+        log = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        log.get_buffer().set_text(text or "No VPN activity has been recorded.")
+        scroller.set_child(log)
+        body.append(scroller)
+        dialog.present()
+
+    def _settings(self) -> None:
+        shell = self._dialog_shell("Settings", 329)
+        if shell is None:
+            return
+        dialog, body = shell
+        dialog.set_default_size(329, 306)
+        panel = Gtk.Box(spacing=7, css_classes=["settings-panel"])
+        panel.set_vexpand(True)
+        body.append(panel)
+        stack = Gtk.Stack(hexpand=True)
+        sidebar = Gtk.StackSidebar(stack=stack, width_request=96)
+        panel.append(sidebar)
+        panel.append(stack)
+
+        appearance = vertical_box(css="settings-page", spacing=4)
+        appearance.append(label("Choose your color theme"))
+        application = self.get_application()
+        options = {}
+        error = label()
+        error.set_wrap(True)
+
+        def changed(choice: Gtk.CheckButton, theme: str) -> None:
+            if choice.get_active():
+                try:
+                    application.set_theme(theme)
+                except OSError as problem:
+                    error.set_text(str(problem))
+                    options[application.theme].set_active(True)
+                else:
+                    error.set_text("")
+
+        for theme in THEMES:
+            choice = Gtk.CheckButton(label=theme)
+            if options:
+                choice.set_group(next(iter(options.values())))
+            choice.set_active(theme == application.theme)
+            options[theme] = choice
+            appearance.append(choice)
+            choice.connect("toggled", changed, theme)
+        appearance.append(error)
+        stack.add_titled(appearance, "theme", "Theme")
+        language = vertical_box(css="settings-page", spacing=4)
+        language.append(label("Language"))
+        language.append(label("English"))
+        stack.add_titled(language, "language", "Language")
+        dialog.present()
 
     def check_for_update(self) -> None:
         def check() -> None:
@@ -851,7 +975,7 @@ class MainWindow(Gtk.ApplicationWindow):
         dialog.add_controller(keys)
         title_widget = label(title, "dialog-title", ellipsize=True)
         title_widget.set_hexpand(True)
-        dialog.set_titlebar(titlebar(title_widget))
+        dialog.set_titlebar(titlebar(dialog, title_widget))
         body = vertical_box(css="dialog-body", spacing=7)
         dialog.set_child(body)
         return dialog, body
@@ -1174,6 +1298,12 @@ class Application(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=flags)
         self.backend = Backend(state_dir)
         self.restart_launcher: Path | None = None
+        self.theme_file = self.backend.directory / "theme.json"
+        try:
+            theme = private_json(self.theme_file, 64)
+        except (OSError, ValueError):
+            theme = None
+        self.theme = theme if theme in THEMES else "Dark"
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -1181,12 +1311,36 @@ class Application(Gtk.Application):
         provider.load_from_path(str(Path(__file__).with_name("style.css")))
         display = Gdk.Display.get_default()
         if display is not None:
-            settings = Gtk.Settings.get_for_display(display)
-            if settings.find_property("gtk-interface-color-scheme") is not None:
-                settings.set_property("gtk-interface-color-scheme", Gtk.InterfaceColorScheme.DARK)
-            else:
-                settings.set_property("gtk-application-prefer-dark-theme", True)
+            self.light_style = Gtk.CssProvider()
+            self.light_style.load_from_path(str(Path(__file__).with_name("light.css")))
             Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.apply_theme()
+
+    def set_theme(self, theme: str) -> None:
+        if theme != self.theme:
+            save_private_json(self.theme_file, theme)
+            self.theme = theme
+            self.apply_theme()
+
+    def apply_theme(self) -> None:
+        display = Gdk.Display.get_default()
+        settings = Gtk.Settings.get_for_display(display)
+        modern = settings.find_property("gtk-interface-color-scheme") is not None
+        if modern:
+            name = "gtk-interface-color-scheme"
+            values = {"Light": Gtk.InterfaceColorScheme.LIGHT, "Dark": Gtk.InterfaceColorScheme.DARK}
+        else:
+            name = "gtk-application-prefer-dark-theme"
+            values = {"Light": False, "Dark": True}
+        if self.theme == "Auto":
+            settings.reset_property(name)
+            dark = settings.get_property(name) == values["Dark"] or settings.get_property("gtk-theme-name").lower().endswith("-dark")
+        else:
+            settings.set_property(name, values[self.theme])
+            dark = self.theme == "Dark"
+        Gtk.StyleContext.remove_provider_for_display(display, self.light_style)
+        if not dark:
+            Gtk.StyleContext.add_provider_for_display(display, self.light_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
     def do_activate(self) -> None:
         window = self.get_active_window()

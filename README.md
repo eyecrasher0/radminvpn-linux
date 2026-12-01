@@ -22,7 +22,7 @@ At startup, the app checks [GitHub Releases](https://github.com/eyecrasher0/radm
 
 On Debian, download the Debian package from GitHub Releases and install it with `sudo apt install ./radminvpn-linux-debian.deb`.
 
-For the portable build, extract the archive and run `./install.sh` and `./install.sh --tap-helper`. It requires Python 3.11+, GTK4, PyGObject, PyCryptodome in the `Cryptodome` namespace, iproute2, iputils, and Polkit.
+For the portable build, extract the archive and run `./install.sh` and `./install.sh --tap-helper`. It requires Python 3.11+, GTK4, PyGObject with Cairo support, PyCryptodome in the `Cryptodome` namespace, iproute2, iputils, and Polkit.
 
 Testing on other Linux distributions is welcome. Send test results or get in touch via [EyeCrasher](https://guns.lol/eyecrasher).
 

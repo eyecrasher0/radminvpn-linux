@@ -5,6 +5,8 @@ import dataclasses
 import fcntl
 from ipaddress import IPv4Address
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import signal
@@ -14,6 +16,9 @@ import struct
 from .codec import ProtocolError
 from . import __version__
 from .storage import private_directory, read_identity, save_identity
+
+
+log = logging.getLogger("radminvpn.service")
 
 
 class Service:
@@ -45,18 +50,24 @@ class Service:
             from .control import register
 
             if self.identity is None:
-                self.identity = await asyncio.wait_for(register(name), timeout=25)
-                save_identity(self.directory, self.identity)
+                log.info("Registering this device")
+                identity = await asyncio.wait_for(register(name), timeout=30)
+                save_identity(self.directory, identity)
+                self.identity = identity
+                log.info("VPN registration completed")
             async with VpnClient(self.identity, no_tap=no_tap, directory=self.directory) as client:
                 self.client = client
                 self.state = "online"
                 self.message = "Test mode without a network adapter" if no_tap else None
+                log.info("Connected to the VPN")
                 await client.wait()
                 self.state = "error"
                 self.message = "Lost connection to the server"
+                log.warning("%s", self.message)
         except (ProtocolError, OSError, ValueError, ImportError) as error:
             self.state = "error"
             self.message = str(error) or "The VPN server did not respond in time"
+            log.warning("Connection failed: %s", self.message)
         finally:
             self.client = None
 
@@ -72,6 +83,7 @@ class Service:
             with contextlib.suppress(asyncio.CancelledError):
                 await self.connection
             self.connection = None
+            log.info("Disconnected from the VPN")
         self.state = "offline"
         self.message = None
 
@@ -179,11 +191,16 @@ def validate_network_text(value, *, query=False):
 async def serve(directory):
     private_directory(directory)
     lock = os.open(directory / "service.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    handler = None
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        handler = RotatingFileHandler(directory / "service.log", maxBytes=65536, backupCount=1, encoding="utf-8", delay=True)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        log.addHandler(handler)
+        log.setLevel(logging.INFO)
         service = Service(directory)
         path = directory / "control.sock"
         path.unlink(missing_ok=True)
@@ -201,6 +218,9 @@ async def serve(directory):
             path.unlink(missing_ok=True)
     finally:
         os.close(lock)
+        if handler is not None:
+            log.removeHandler(handler)
+            handler.close()
 
 
 def main():

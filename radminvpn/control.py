@@ -1,7 +1,9 @@
 import asyncio
+from collections import deque
 from dataclasses import replace
 from ipaddress import IPv4Address
 import secrets
+import socket
 import struct
 
 from .codec import ProtocolError
@@ -13,6 +15,8 @@ from .storage import Identity
 from .wire import Initiator, UINT64, integer_bytes, open_control_channel, verifier
 
 BOOTSTRAP = "148.113.190.78"
+REGISTRATION_POOL = "fail.radminte.com"
+MAX_REGISTRATION_SERVERS = 8
 CONTROL_PORT = 17301
 DIALECT = "2.1.4952.2"
 ROSTER = 0x00001316
@@ -37,41 +41,100 @@ def login(name, peer=None):
     return message(20, *fields)
 
 
-async def register(name):
-    host = BOOTSTRAP
-    for _ in range(5):
-        channel = await open_control_channel(
-            host, CONTROL_PORT, 3, secrets.randbelow(1000) + 1, b"rpassword",
+async def registration_servers():
+    loop = asyncio.get_running_loop()
+    try:
+        records = await asyncio.wait_for(
+            loop.getaddrinfo(REGISTRATION_POOL, CONTROL_PORT, family=socket.AF_INET, type=socket.SOCK_STREAM),
+            timeout=3,
         )
+    except OSError:
+        return ()
+    hosts = {}
+    for _, _, _, _, (host, _) in records:
+        address = IPv4Address(host)
+        if address.is_global and not address.is_multicast:
+            hosts[str(address)] = None
+        if len(hosts) == MAX_REGISTRATION_SERVERS:
+            break
+    return tuple(hosts)
+
+
+def registration_redirect(packet):
+    hosts = {}
+    for target in packet.nested(0x00001238).records(0x00001234):
         try:
-            await channel.send(login(name))
-            for _ in range(6):
-                packet = Fields(await channel.receive())
-                operation = packet.server_op()
-                if operation == 12:
-                    value = packet.nested(0x00001238).nested(0x00001234).string(COORDINATOR)
-                    address = IPv4Address(value)
-                    if not address.is_global:
-                        raise ProtocolError("The server supplied an invalid registration address")
-                    host = str(address)
-                    await asyncio.sleep(0.25)
-                    break
-                if operation == 8:
-                    response = packet.nested(0x00001233)
-                    secret = response.require(0x0A0001C8)
-                    if not 6 <= len(secret) <= 4096:
-                        raise ProtocolError("The server sent an invalid device profile")
-                    return Identity(
-                        response.integer(RID, 8), response.ipv4(VIRTUAL_IP),
-                        response.string(0x030001E2), secret.hex(), response.string(DEVICE, default=name),
-                    )
-                if operation not in (9, 21):
-                    raise ProtocolError(f"The server rejected VPN registration ({operation})")
-            else:
-                raise ProtocolError("The server did not return a device profile")
+            address = IPv4Address(target.string(COORDINATOR))
+        except (ValueError, ProtocolError):
+            continue
+        if address.is_global and not address.is_multicast:
+            hosts[str(address)] = None
+        if len(hosts) == MAX_REGISTRATION_SERVERS:
+            break
+    if not hosts:
+        raise ProtocolError("The server supplied an invalid registration address")
+    return tuple(hosts)
+
+
+async def registration_reply(channel, name):
+    for _ in range(6):
+        packet = Fields(await channel.receive())
+        operation = packet.server_op()
+        if operation == 12:
+            return registration_redirect(packet)
+        if operation == 8:
+            response = packet.nested(0x00001233)
+            secret = response.require(0x0A0001C8)
+            if not 6 <= len(secret) <= 4096:
+                raise ProtocolError("The server sent an invalid device profile")
+            return Identity(
+                response.integer(RID, 8), response.ipv4(VIRTUAL_IP),
+                response.string(0x030001E2), secret.hex(), response.string(DEVICE, default=name),
+            )
+        if operation not in (9, 21):
+            raise ProtocolError(f"The server rejected VPN registration ({operation})")
+    raise ProtocolError("The server did not return a device profile")
+
+
+async def register(name):
+    pending = deque([BOOTSTRAP])
+    visited = set()
+    checked_pool = False
+    redirected = False
+    last_error = None
+    selector = secrets.randbelow(1000) + 1
+    request = login(name)
+    while len(visited) < MAX_REGISTRATION_SERVERS:
+        if not pending:
+            if checked_pool:
+                break
+            pending.extend(await registration_servers())
+            checked_pool = True
+            if not pending:
+                break
+        host = pending.popleft()
+        if host in visited:
+            continue
+        visited.add(host)
+        try:
+            channel = await asyncio.wait_for(
+                open_control_channel(host, CONTROL_PORT, 3, selector, b"rpassword"), timeout=5,
+            )
+        except (OSError, ProtocolError) as error:
+            last_error = error
+            continue
+        try:
+            await channel.send(request)
+            reply = await registration_reply(channel, name)
         finally:
             await channel.close()
-    raise ProtocolError("The VPN server keeps redirecting registration")
+        if isinstance(reply, Identity):
+            return reply
+        redirected = True
+        pending.extendleft(reversed(reply))
+    if redirected:
+        raise ProtocolError("The registration servers could not find a working route. Try again later.") from last_error
+    raise ProtocolError("Could not reach a VPN registration server. Check your connection and try again.") from last_error
 
 
 def network_guid(fields):
