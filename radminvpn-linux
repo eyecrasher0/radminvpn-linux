@@ -4,6 +4,18 @@ set -eu
 project=$(dirname -- "$(readlink -f -- "$0")")
 if [ "$project" = /usr/bin ]; then
     project=/usr/lib/radminvpn-linux
+elif [ "$#" -eq 2 ] && [ "$1" = --state-dir ]; then
+    case $2 in
+        /*|\~*) ;;
+        *)
+            if [ -x ./radminvpn-linux ] && [ -f ./radminvpn/ui.py ] && [ -d "./$2" ] &&
+               versions=$(readlink -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/radminvpn-linux/versions"); then
+                case $project in
+                    "$versions"/*/radminvpn-linux-*) set -- --state-dir "$(pwd -P)/$2" ;;
+                esac
+            fi
+            ;;
+    esac
 fi
 cd -- "$project"
 case "${1:-}" in

@@ -1482,7 +1482,7 @@ class Catalog(Gtk.Box):
 
 class Application(Gtk.Application):
     def __init__(self, state_dir: str | None):
-        flags = Gio.ApplicationFlags.NON_UNIQUE if state_dir else Gio.ApplicationFlags.DEFAULT_FLAGS
+        flags = Gio.ApplicationFlags(0) if state_dir is None else Gio.ApplicationFlags.NON_UNIQUE
         super().__init__(application_id=APP_ID, flags=flags)
         self.backend = Backend(state_dir)
         self.restart_launcher: Path | None = None

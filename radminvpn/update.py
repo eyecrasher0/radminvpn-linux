@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import __version__
@@ -25,6 +26,7 @@ ASSETS = {
     "portable": "radminvpn-linux-portable.tar.gz",
 }
 VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}")
+SHA256 = re.compile(r"sha256:([0-9a-fA-F]{64})")
 MAX_METADATA = 1024 * 1024
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_UNPACKED = 64 * 1024 * 1024
@@ -65,6 +67,16 @@ def version_tuple(version):
     return tuple(map(int, version.split(".")))
 
 
+def valid_download_url(value):
+    if not isinstance(value, str) or not value.isascii() or re.search(r"[\s\x00-\x1f\x7f]", value):
+        return False
+    try:
+        url = urlsplit(value)
+        return url.scheme in {"http", "https"} and bool(url.hostname) and url.port != 0
+    except ValueError:
+        return False
+
+
 def latest_update():
     try:
         with fetch(RELEASE_API, "application/vnd.github+json") as reply:
@@ -82,12 +94,16 @@ def latest_update():
     for asset in assets:
         if not isinstance(asset, dict):
             raise OSError(CHECK_FAILED)
-        size, digest = asset.get("size"), asset.get("digest")
+        name, size, digest = asset.get("name"), asset.get("size"), asset.get("digest")
         if (
-            not all(isinstance(asset.get(field), str) for field in ("name", "state", "browser_download_url"))
+            not isinstance(name, str) or not name.strip()
+            or asset.get("state") not in ("uploaded", "open", "starter")
+            or not valid_download_url(asset.get("browser_download_url"))
             or type(size) is not int or size < 0
             or (digest is not None and not isinstance(digest, str))
         ):
+            raise OSError(CHECK_FAILED)
+        if digest is not None and digest.startswith("sha256:") and not SHA256.fullmatch(digest):
             raise OSError(CHECK_FAILED)
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
@@ -102,8 +118,8 @@ def latest_update():
         if asset["name"] != name or asset["state"] != "uploaded" or asset["browser_download_url"] != url:
             continue
         size, digest = asset["size"], asset.get("digest")
-        if 0 < size <= MAX_DOWNLOAD and digest is not None and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
-            return Update(version, kind, url, size, digest[7:].lower())
+        if 0 < size <= MAX_DOWNLOAD and (checksum := SHA256.fullmatch(digest or "")):
+            return Update(version, kind, url, size, checksum[1].lower())
     raise OSError("The latest release has no compatible update package.")
 
 
