@@ -79,6 +79,16 @@ def latest_update():
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise OSError(CHECK_FAILED)
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise OSError(CHECK_FAILED)
+        size, digest = asset.get("size"), asset.get("digest")
+        if (
+            not all(isinstance(asset.get(field), str) for field in ("name", "state", "browser_download_url"))
+            or type(size) is not int or size < 0
+            or (digest is not None and not isinstance(digest, str))
+        ):
+            raise OSError(CHECK_FAILED)
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
         raise OSError(CHECK_FAILED)
@@ -89,13 +99,11 @@ def latest_update():
     name = ASSETS[kind]
     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
     for asset in assets:
-        if (not isinstance(asset, dict) or asset.get("name") != name or asset.get("state") != "uploaded"
-                or asset.get("browser_download_url") != url):
+        if asset["name"] != name or asset["state"] != "uploaded" or asset["browser_download_url"] != url:
             continue
-        size, digest = asset.get("size"), asset.get("digest")
-        if type(size) is int and 0 < size <= MAX_DOWNLOAD and isinstance(digest, str):
-            if re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
-                return Update(version, kind, url, size, digest[7:].lower())
+        size, digest = asset["size"], asset.get("digest")
+        if 0 < size <= MAX_DOWNLOAD and digest is not None and re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+            return Update(version, kind, url, size, digest[7:].lower())
     raise OSError("The latest release has no compatible update package.")
 
 

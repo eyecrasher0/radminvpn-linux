@@ -1009,9 +1009,11 @@ class MainWindow(Gtk.ApplicationWindow):
             layout.append(choice)
             layout.append(content)
             row = Gtk.ListBoxRow(child=layout)
+            row.locale = locale
             row.search_names = tuple(name.casefold() for name in names)
-            row.connect("activate", lambda _row, radio=choice: radio.set_active(True))
             choices.append(row)
+
+        choices.connect("row-activated", lambda _list, row: options[row.locale].set_active(True))
 
         def matches(row: Gtk.ListBoxRow) -> bool:
             query = search.get_text().strip().casefold()
@@ -1036,8 +1038,9 @@ class MainWindow(Gtk.ApplicationWindow):
             if not self._closed:
                 if notify is not None:
                     notify(update, problem)
-                if problem is None:
-                    return self._update_found(update)
+                if update is not None:
+                    self._pending_update = update
+                    self._offer_update()
             return GLib.SOURCE_REMOVE
 
         def check() -> None:
@@ -1049,10 +1052,6 @@ class MainWindow(Gtk.ApplicationWindow):
                 GLib.idle_add(complete, update, None)
 
         Thread(target=check, daemon=True).start()
-
-    def _update_found(self, update: Update | None) -> bool:
-        self._pending_update = update
-        return self._offer_update()
 
     def _offer_update(self) -> bool:
         if self._closed or self._pending_update is None or self._dialog is not None or self._operation is not None:
@@ -1564,7 +1563,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     status = application.run([sys.argv[0]])
     if application.restart_launcher is not None:
         launcher = application.restart_launcher
-        args = ["--state-dir", options.state_dir] if options.state_dir is not None else []
+        args = ["--state-dir", str(application.backend.directory)] if options.state_dir is not None else []
         try:
             os.execv(launcher, [str(launcher), *args])
         except OSError as error:
