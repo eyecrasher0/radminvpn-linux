@@ -65,16 +65,7 @@ def version_tuple(version):
     return tuple(map(int, version.split(".")))
 
 
-def latest_update(*, raise_errors=False):
-    try:
-        return _latest_update()
-    except OSError:
-        if raise_errors:
-            raise
-        return None
-
-
-def _latest_update():
+def latest_update():
     try:
         with fetch(RELEASE_API, "application/vnd.github+json") as reply:
             data = reply.read(MAX_METADATA + 1)
@@ -83,7 +74,10 @@ def _latest_update():
         release = json.loads(data)
     except (OSError, ValueError, HTTPException, RecursionError) as error:
         raise OSError(CHECK_FAILED) from error
-    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+    if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False:
+        raise OSError(CHECK_FAILED)
+    assets = release.get("assets")
+    if not isinstance(assets, list):
         raise OSError(CHECK_FAILED)
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
@@ -94,9 +88,6 @@ def _latest_update():
     kind = installation_kind()
     name = ASSETS[kind]
     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
-    assets = release.get("assets")
-    if not isinstance(assets, list):
-        raise OSError(CHECK_FAILED)
     for asset in assets:
         if (not isinstance(asset, dict) or asset.get("name") != name or asset.get("state") != "uploaded"
                 or asset.get("browser_download_url") != url):

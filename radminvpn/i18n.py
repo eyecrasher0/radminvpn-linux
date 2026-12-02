@@ -81,7 +81,6 @@ RUSSIAN = {
     "Search languages": "Поиск языков",
     "No matching languages": "Подходящие языки не найдены",
     "Updates": "Обновления",
-    "Installed version {version}": "Установлена версия {version}",
     "Check for Updates": "Проверить обновления",
     "Checking for updates…": "Проверка обновлений…",
     "No updates available.": "Обновлений нет.",

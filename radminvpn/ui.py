@@ -17,7 +17,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import __version__, i18n
+from . import i18n
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
 
@@ -847,6 +847,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_error(error.message)
 
     def _about(self) -> None:
+        from . import __version__
+
         self._message("About", f"{APP_TITLE} {__version__}")
 
     def _view_log(self) -> None:
@@ -918,9 +920,6 @@ class MainWindow(Gtk.ApplicationWindow):
         texts.bind(stack.add_titled(appearance, "theme", "").set_title, "Theme")
 
         updates = vertical_box(css="settings-page", spacing=7)
-        version = label()
-        texts.bind(lambda text: version.set_text(text.format(version=__version__)), "Installed version {version}")
-        updates.append(version)
         update_status = ""
         update_notice = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
 
@@ -999,15 +998,19 @@ class MainWindow(Gtk.ApplicationWindow):
             content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             content.append(label(native))
             content.append(label(english, "language-muted"))
-            choice = Gtk.CheckButton(child=content)
+            choice = Gtk.CheckButton()
             choice.update_property([Gtk.AccessibleProperty.LABEL], [f"{native}, {english}"])
             if options:
                 choice.set_group(next(iter(options.values())))
             choice.set_active(locale == application.language)
             options[locale] = choice
             choice.connect("toggled", changed, locale)
-            row = Gtk.ListBoxRow(child=choice, activatable=False)
+            layout = Gtk.Box(spacing=3)
+            layout.append(choice)
+            layout.append(content)
+            row = Gtk.ListBoxRow(child=layout)
             row.search_names = tuple(name.casefold() for name in names)
+            row.connect("activate", lambda _row, radio=choice: radio.set_active(True))
             choices.append(row)
 
         def matches(row: Gtk.ListBoxRow) -> bool:
@@ -1023,6 +1026,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._update_check_callback = callback
         if self._update_check_running:
             return
+        self._pending_update = None
         self._update_check_running = True
 
         def complete(update: Update | None, problem: str | None) -> bool:
@@ -1038,7 +1042,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         def check() -> None:
             try:
-                update = latest_update(raise_errors=True)
+                update = latest_update()
             except OSError as error:
                 GLib.idle_add(complete, None, str(error))
             else:
