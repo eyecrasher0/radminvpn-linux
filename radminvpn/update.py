@@ -28,6 +28,7 @@ VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}")
 MAX_METADATA = 1024 * 1024
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_UNPACKED = 64 * 1024 * 1024
+CHECK_FAILED = "Could not check for updates."
 
 
 @dataclass(frozen=True)
@@ -64,20 +65,29 @@ def version_tuple(version):
     return tuple(map(int, version.split(".")))
 
 
-def latest_update():
+def latest_update(*, raise_errors=False):
+    try:
+        return _latest_update()
+    except OSError:
+        if raise_errors:
+            raise
+        return None
+
+
+def _latest_update():
     try:
         with fetch(RELEASE_API, "application/vnd.github+json") as reply:
             data = reply.read(MAX_METADATA + 1)
         if len(data) > MAX_METADATA:
-            return None
+            raise ValueError("Release metadata is too large")
         release = json.loads(data)
-    except (OSError, ValueError, HTTPException):
-        return None
+    except (OSError, ValueError, HTTPException, RecursionError) as error:
+        raise OSError(CHECK_FAILED) from error
     if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
-        return None
+        raise OSError(CHECK_FAILED)
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
-        return None
+        raise OSError(CHECK_FAILED)
     version = tag[1:]
     if version_tuple(version) <= version_tuple(__version__):
         return None
@@ -86,7 +96,7 @@ def latest_update():
     url = f"https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"
     assets = release.get("assets")
     if not isinstance(assets, list):
-        return None
+        raise OSError(CHECK_FAILED)
     for asset in assets:
         if (not isinstance(asset, dict) or asset.get("name") != name or asset.get("state") != "uploaded"
                 or asset.get("browser_download_url") != url):
@@ -95,7 +105,7 @@ def latest_update():
         if type(size) is int and 0 < size <= MAX_DOWNLOAD and isinstance(digest, str):
             if re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
                 return Update(version, kind, url, size, digest[7:].lower())
-    return None
+    raise OSError("The latest release has no compatible update package.")
 
 
 def download(update, destination):

@@ -17,7 +17,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import i18n
+from . import __version__, i18n
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
 
@@ -82,6 +82,7 @@ class Status:
 
 
 ReplyHandler = Callable[[dict[str, Any] | None, str | None], None]
+UpdateCheckHandler = Callable[[Update | None, str | None], None]
 
 
 class Backend:
@@ -520,6 +521,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self._revision = 0
         self._dialog: Gtk.Window | None = None
         self._pending_update: Update | None = None
+        self._update_check_running = False
+        self._update_check_callback: UpdateCheckHandler | None = None
         self._cards: dict[str, NetworkCard] = {}
         self._selected: NetworkCard | None = None
         self._power_connected = False
@@ -844,8 +847,6 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_error(error.message)
 
     def _about(self) -> None:
-        from . import __version__
-
         self._message("About", f"{APP_TITLE} {__version__}")
 
     def _view_log(self) -> None:
@@ -916,9 +917,42 @@ class MainWindow(Gtk.ApplicationWindow):
         appearance.append(error)
         texts.bind(stack.add_titled(appearance, "theme", "").set_title, "Theme")
 
+        updates = vertical_box(css="settings-page", spacing=7)
+        version = label()
+        texts.bind(lambda text: version.set_text(text.format(version=__version__)), "Installed version {version}")
+        updates.append(version)
+        update_status = ""
+        update_notice = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
+
+        def show_update_status(message: str) -> None:
+            nonlocal update_status
+            update_status = message
+            update_notice.set_text(self.translate(message))
+
+        def check_updates() -> None:
+            check_button.set_sensitive(False)
+            show_update_status("Checking for updates…")
+            self.check_for_update(update_checked)
+
+        def update_checked(update: Update | None, problem: str | None) -> None:
+            if self._dialog is not dialog:
+                return
+            if update is not None:
+                dialog.close()
+                return
+            check_button.set_sensitive(True)
+            show_update_status(problem or "No updates available.")
+
+        check_button = button("", check_updates, css="dialog-action")
+        check_button.set_halign(Gtk.Align.START)
+        texts.bind(check_button.set_label, "Check for Updates")
+        updates.append(check_button)
+        updates.append(update_notice)
+
         def refresh_language() -> None:
             texts.refresh()
             error.set_text(self.diagnostic(theme_error) or "")
+            show_update_status(update_status)
             self._texts.refresh()
             for card in self._cards.values():
                 card.refresh_language()
@@ -926,6 +960,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         language = self._language_page(texts, refresh_language)
         texts.bind(stack.add_titled(language, "language", "").set_title, "Language")
+        texts.bind(stack.add_titled(updates, "updates", "").set_title, "Updates")
         dialog.present()
 
     def _language_page(self, texts: TextBindings, refresh_language: Callable[[], None]) -> Gtk.Box:
@@ -983,11 +1018,31 @@ class MainWindow(Gtk.ApplicationWindow):
         search.connect("changed", lambda _entry: choices.invalidate_filter())
         return language
 
-    def check_for_update(self) -> None:
+    def check_for_update(self, callback: UpdateCheckHandler | None = None) -> None:
+        if callback is not None:
+            self._update_check_callback = callback
+        if self._update_check_running:
+            return
+        self._update_check_running = True
+
+        def complete(update: Update | None, problem: str | None) -> bool:
+            self._update_check_running = False
+            notify = self._update_check_callback
+            self._update_check_callback = None
+            if not self._closed:
+                if notify is not None:
+                    notify(update, problem)
+                if update is not None:
+                    return self._update_found(update)
+            return GLib.SOURCE_REMOVE
+
         def check() -> None:
-            update = latest_update()
-            if update is not None:
-                GLib.idle_add(self._update_found, update)
+            try:
+                update = latest_update(raise_errors=True)
+            except OSError as error:
+                GLib.idle_add(complete, None, str(error))
+            else:
+                GLib.idle_add(complete, update, None)
 
         Thread(target=check, daemon=True).start()
 
