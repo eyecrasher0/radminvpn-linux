@@ -1032,7 +1032,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if not self._closed:
                 if notify is not None:
                     notify(update, problem)
-                if update is not None:
+                if problem is None:
                     return self._update_found(update)
             return GLib.SOURCE_REMOVE
 
@@ -1046,7 +1046,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         Thread(target=check, daemon=True).start()
 
-    def _update_found(self, update: Update) -> bool:
+    def _update_found(self, update: Update | None) -> bool:
         self._pending_update = update
         return self._offer_update()
 
