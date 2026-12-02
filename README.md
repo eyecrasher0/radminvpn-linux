@@ -16,7 +16,7 @@ makepkg -si
 
 Open **RadminVPN Linux** and authorize creation of the virtual adapter. Your desktop session needs a running Polkit authentication agent.
 
-At startup, the app checks [GitHub Releases](https://github.com/eyecrasher0/radminvpn-linux/releases/latest). You can also use **System → Settings → Updates → Check for Updates**. If an update is available, the app asks before downloading and installing it. Starting with 0.2.6, updates restart the window and keep the running VPN session active. System package updates use Polkit.
+At startup, the app checks [GitHub Releases](https://github.com/eyecrasher0/radminvpn-linux/releases/latest). You can also use **System → Settings → Updates → Check for Updates**. If a newer release has a compatible package, the app asks before downloading and installing it. Starting with 0.2.6, updates restart the window and keep the running VPN session active. System package updates use Polkit.
 
 ## Experimental Linux builds
 
