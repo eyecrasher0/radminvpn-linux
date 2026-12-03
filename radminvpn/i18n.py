@@ -1,6 +1,6 @@
 import re
 
-from . import i18n_de
+from . import i18n_de, i18n_es, i18n_uk
 
 
 DEFAULT_LANGUAGE = "en"
@@ -8,6 +8,8 @@ LANGUAGES = {
     "en": ("English (United States)", "English", "Английский (США)"),
     "ru": ("Русский", "Russian"),
     "de": ("Deutsch", "German", "Deutsch (Deutschland)", "German (Germany)", "Немецкий", "de-DE"),
+    "es": ("Español (España)", "Spanish (Spain)", "Espanol (Espana)", "Испанский (Испания)", "es-ES"),
+    "uk": ("Українська", "Ukrainian", "Українська (Україна)", "Ukrainian (Ukraine)", "Украинский", "uk-UA"),
 }
 
 RUSSIAN = {
@@ -282,6 +284,8 @@ RUSSIAN = {
 CATALOGS = {
     "ru": RUSSIAN,
     "de": i18n_de.MESSAGES,
+    "es": i18n_es.MESSAGES,
+    "uk": i18n_uk.MESSAGES,
 }
 
 ERROR_PATTERNS = {
