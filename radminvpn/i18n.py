@@ -1,10 +1,13 @@
 import re
 
+from . import i18n_de
+
 
 DEFAULT_LANGUAGE = "en"
 LANGUAGES = {
     "en": ("English (United States)", "English", "Английский (США)"),
     "ru": ("Русский", "Russian"),
+    "de": ("Deutsch", "German", "Deutsch (Deutschland)", "German (Germany)", "Немецкий", "de-DE"),
 }
 
 RUSSIAN = {
@@ -133,9 +136,7 @@ RUSSIAN = {
     "No networks": "Сетей нет",
     "More…": "Ещё…",
     "Searching…": "Поиск…",
-}
 
-ERRORS = {
     "Invalid proxy settings.": "Некорректные настройки прокси.",
     "Invalid proxy address format.": "Некорректный формат адреса прокси.",
     "Enter a proxy address.": "Введите адрес прокси.",
@@ -152,6 +153,7 @@ ERRORS = {
     "The VPN adapter is inactive.": "Сетевой адаптер VPN неактивен.",
     "Connect to the VPN first.": "Сначала подключитесь к VPN.",
     "Could not install the update.": "Не удалось установить обновление.",
+    "Could not download the update.": "Не удалось загрузить обновление.",
     "The update redirected to an insecure URL": "Сервер обновлений перенаправил запрос на незащищённый адрес.",
     "The downloaded update has the wrong size": "Размер загруженного обновления отличается от ожидаемого.",
     "The downloaded update did not pass verification": "Загруженное обновление не прошло проверку целостности.",
@@ -255,55 +257,81 @@ ERRORS = {
     "Operation not permitted": "Операция не разрешена",
     "No such file or directory": "Файл или каталог не найден",
     "Is a directory": "Это каталог",
+
+    "Connecting via proxy {}": "Подключение через прокси {}",
+    "VPN message is missing field {}": "В сообщении VPN отсутствует поле {}.",
+    "VPN message is missing numeric field {}": "В сообщении VPN отсутствует числовое поле {}.",
+    "Invalid length for numeric field {}": "Недопустимая длина числового поля {}.",
+    "Invalid string field {}": "Некорректное строковое поле {}.",
+    "Invalid encoding for string field {}": "Некорректная кодировка строкового поля {}.",
+    "Install the TAP helper at {}": "Установите помощник TAP по пути {}.",
+    "TAP helper requires a root-owned installation at {}": "Файл помощника TAP по пути {} должен принадлежать root.",
+    "TAP helper exited with status {}": "Помощник TAP завершился с кодом {}.",
+    "ip exited with status {}": "Команда ip завершилась с кодом {}.",
+    "The server rejected the action ({})": "Сервер отклонил действие (код {}).",
+    "The server rejected VPN registration ({})": "Сервер отклонил регистрацию VPN (код {}).",
+    "The server rejected the VPN connection ({})": "Сервер отклонил подключение VPN (код {}).",
+    "The VPN server rejected device registration ({})": "Сервер VPN отклонил регистрацию устройства ({}).",
+    "The VPN server rejected the connection ({})": "Сервер VPN отклонил подключение ({}).",
+    "The VPN server disconnected the device ({})": "Сервер VPN отключил устройство ({}).",
+    "HTTP Error {}": "Сервер обновлений вернул ошибку HTTP {}.",
+    "no reason provided": "причина не указана",
+    "reason {}": "код причины {}",
 }
 
-ERROR_DETAILS = (
-    (r"Connecting via proxy (.+)", "Подключение через прокси {}"),
-    (r"VPN message is missing field ([0-9a-f]{8})", "В сообщении VPN отсутствует поле {}."),
-    (r"VPN message is missing numeric field ([0-9a-f]{8})", "В сообщении VPN отсутствует числовое поле {}."),
-    (r"Invalid length for numeric field ([0-9a-f]{8})", "Недопустимая длина числового поля {}."),
-    (r"Invalid string field ([0-9a-f]{8})", "Некорректное строковое поле {}."),
-    (r"Invalid encoding for string field ([0-9a-f]{8})", "Некорректная кодировка строкового поля {}."),
-    (r"Install the TAP helper at (/[^\n]+)", "Установите помощник TAP по пути {}."),
-    (r"TAP helper requires a root-owned installation at (/[^\n]+)", "Файл помощника TAP по пути {} должен принадлежать root."),
-    (r"TAP helper exited with status (-?[0-9]+)", "Помощник TAP завершился с кодом {}."),
-    (r"ip exited with status (-?[0-9]+)", "Команда ip завершилась с кодом {}."),
-    (r"The server rejected the action \(([0-9]+)\)", "Сервер отклонил действие (код {})."),
-    (r"The server rejected VPN registration \(([0-9]+)\)", "Сервер отклонил регистрацию VPN (код {})."),
-    (r"The server rejected the VPN connection \(([0-9]+)\)", "Сервер отклонил подключение VPN (код {})."),
-    (r"The VPN server rejected device registration \((no reason provided|reason [0-9]+)\)", "Сервер VPN отклонил регистрацию устройства ({})."),
-    (r"The VPN server rejected the connection \((no reason provided|reason [0-9]+)\)", "Сервер VPN отклонил подключение ({})."),
-    (r"The VPN server disconnected the device \((no reason provided|reason [0-9]+)\)", "Сервер VPN отключил устройство ({})."),
-    (r"HTTP Error ([0-9]{3})(?::.*)?", "Сервер обновлений вернул ошибку HTTP {}."),
-)
+CATALOGS = {
+    "ru": RUSSIAN,
+    "de": i18n_de.MESSAGES,
+}
+
+ERROR_PATTERNS = {
+    r"Connecting via proxy (.+)": "Connecting via proxy {}",
+    r"VPN message is missing field ([0-9a-f]{8})": "VPN message is missing field {}",
+    r"VPN message is missing numeric field ([0-9a-f]{8})": "VPN message is missing numeric field {}",
+    r"Invalid length for numeric field ([0-9a-f]{8})": "Invalid length for numeric field {}",
+    r"Invalid string field ([0-9a-f]{8})": "Invalid string field {}",
+    r"Invalid encoding for string field ([0-9a-f]{8})": "Invalid encoding for string field {}",
+    r"Install the TAP helper at (/[^\n]+)": "Install the TAP helper at {}",
+    r"TAP helper requires a root-owned installation at (/[^\n]+)": "TAP helper requires a root-owned installation at {}",
+    r"TAP helper exited with status (-?[0-9]+)": "TAP helper exited with status {}",
+    r"ip exited with status (-?[0-9]+)": "ip exited with status {}",
+    r"The server rejected the action \(([0-9]+)\)": "The server rejected the action ({})",
+    r"The server rejected VPN registration \(([0-9]+)\)": "The server rejected VPN registration ({})",
+    r"The server rejected the VPN connection \(([0-9]+)\)": "The server rejected the VPN connection ({})",
+    r"The VPN server rejected device registration \((no reason provided|reason [0-9]+)\)": "The VPN server rejected device registration ({})",
+    r"The VPN server rejected the connection \((no reason provided|reason [0-9]+)\)": "The VPN server rejected the connection ({})",
+    r"The VPN server disconnected the device \((no reason provided|reason [0-9]+)\)": "The VPN server disconnected the device ({})",
+    r"HTTP Error ([0-9]{3})(?::.*)?": "HTTP Error {}",
+}
 
 
 def translate(language: str, message: str, **values: str) -> str:
-    text = RUSSIAN.get(message, message) if language == "ru" else message
+    text = CATALOGS.get(language, {}).get(message, message)
     return text.format(**values) if values else text
 
 
 def diagnostic(language: str, message: str | None) -> str | None:
-    if not message or language != "ru":
+    catalog = CATALOGS.get(language)
+    if not message or not catalog:
         return message
     context = ""
     if message.startswith("<urlopen error ") and message.endswith(">"):
         message = message.removeprefix("<urlopen error ").removesuffix(">")
-        if message not in ERRORS:
-            context = "Не удалось загрузить обновление. "
+        if message not in catalog:
+            context = catalog.get("Could not download the update.", "Could not download the update.") + " "
     prefix, detail = re.fullmatch(r"((?:\[Errno -?[0-9]+\] )*)(.*)", message, re.DOTALL).groups()
-    if detail in ERRORS:
-        return context + prefix + ERRORS[detail]
+    if detail in catalog:
+        return context + prefix + catalog[detail]
     failure, separator, attachment = detail.partition(": ")
-    if separator and failure in ERRORS:
-        return context + prefix + ERRORS[failure] + separator + attachment
-    for pattern, template in ERROR_DETAILS:
+    if separator and failure in catalog:
+        return context + prefix + catalog[failure] + separator + attachment
+    for pattern, source in ERROR_PATTERNS.items():
         match = re.fullmatch(pattern, detail)
-        if match:
+        if match and source in catalog:
             value = match[1]
             if value == "no reason provided":
-                value = "причина не указана"
+                value = catalog.get(value, value)
             elif value.startswith("reason "):
-                value = "код причины " + value[7:]
-            return context + prefix + template.format(value)
+                value = catalog.get("reason {}", "reason {}").format(value[7:])
+            return context + prefix + catalog[source].format(value)
     return context + message
