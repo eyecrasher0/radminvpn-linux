@@ -1108,7 +1108,7 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         proxy.append(enabled)
 
-        grid = Gtk.Grid(column_spacing=6, row_spacing=4)
+        grid = Gtk.Grid(column_spacing=6, row_spacing=4, css_classes=["proxy-fields"])
         address = Gtk.Entry(hexpand=True, width_chars=13, placeholder_text="proxy.example.com", text=saved.address)
         port = Gtk.Entry(width_chars=5, input_purpose=Gtk.InputPurpose.DIGITS, placeholder_text="443")
         if saved.port is not None:
@@ -1216,18 +1216,16 @@ class MainWindow(Gtk.ApplicationWindow):
             ("allow_sound", "Allow sound"),
             ("respect_focus_mode", "Respect system Focus Mode"),
         ):
-            row = Gtk.Box(spacing=8)
-            description = Gtk.Label(xalign=0, hexpand=True, wrap=True, max_width_chars=24)
+            description = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
             texts.bind(description.set_text, message)
-            row.append(description)
-            toggle = Gtk.Switch(active=getattr(notifications.preferences, key), valign=Gtk.Align.CENTER)
+            page.append(description)
+            toggle = Gtk.Switch(active=getattr(notifications.preferences, key), halign=Gtk.Align.START)
             texts.bind(
                 lambda text, control=toggle: control.update_property([Gtk.AccessibleProperty.LABEL], [text]),
                 message,
             )
             toggle.connect("notify::active", changed, key)
-            row.append(toggle)
-            page.append(row)
+            page.append(toggle)
         page.append(error)
         return page
 

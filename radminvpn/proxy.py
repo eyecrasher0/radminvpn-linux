@@ -70,12 +70,10 @@ class ProxySettings:
 
 
 def read_proxy(directory):
-    payload = private_json(directory / "proxy.json", 16 * 1024)
-    if payload is None:
-        return ProxySettings()
     try:
-        return ProxySettings(**payload)
-    except TypeError:
+        payload = private_json(directory / "proxy.json", 16 * 1024)
+        return ProxySettings() if payload is None else ProxySettings(**payload)
+    except (RecursionError, TypeError):
         raise ValueError("Invalid proxy settings.") from None
 
 
@@ -108,7 +106,8 @@ def connect_socket(proxy, host, port):
             if curl.getinfo(pycurl.HTTP_CONNECTCODE) == 407:
                 raise ProxyError("Proxy authentication failed.") from None
             raise ProxyError("Could not connect through the proxy.") from None
-        descriptor = curl.getinfo(pycurl.ACTIVESOCKET)
+        socket_info = getattr(pycurl, "ACTIVESOCKET", None) or pycurl.LASTSOCKET
+        descriptor = curl.getinfo(socket_info)
         if descriptor < 0:
             raise ProxyError("Could not connect through the proxy.")
         duplicate = os.dup(descriptor)

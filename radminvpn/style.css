@@ -483,6 +483,13 @@ button.dialog-action:disabled {
     padding: 2px 0;
 }
 
+.proxy-fields {
+    background-color: @panel;
+    border: 1px solid @edge;
+    border-radius: 6px;
+    padding: 6px;
+}
+
 .settings-panel checkbutton check {
     color: #3fc9e8;
     border-color: #3fc9e8;
