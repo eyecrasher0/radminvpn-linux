@@ -153,6 +153,8 @@ ISSUES_URL = "https://github.com/eyecrasher0/radminvpn-linux/issues/new"
 COMMUNITY_URL = "https://radmin-club.com/radmin-vpn/?sort=rating"
 DISCORD_URL = "https://discord.gg/BHsfTuXxMn"
 SERVER_URL = "https://www.radmin.com/download/"
+VIEWER_EXECUTABLE = "radmin-compatible-viewer"
+VIEWER_ACTIONS = (("Full Control", "control"), ("View Only", "view"), ("File Transfer", "transfer"))
 THEMES = ("Light", "Dark", "Auto")
 NETWORK_TITLES = {"create": "Create Network", "join": "Join Network"}
 NETWORK_COMMANDS = {"create": "Create", "join": "Join"}
@@ -471,6 +473,11 @@ class NetworkCard(Gtk.Box):
         ping = menu.add("Ping", lambda: self.window.ping(peer.ip))
         shares = menu.add("Shared Folders", lambda: self.window.open_shared_folders(peer.ip))
         menu.separator()
+        viewer = tuple(
+            menu.add(title, lambda operation=mode: self.window.open_viewer(peer.ip, operation))
+            for title, mode in VIEWER_ACTIONS
+        )
+        menu.separator()
         kick = menu.add("Remove", lambda: self._member_action("kick", peer))
         admin = menu.add(
             "Revoke Admin Rights" if peer.role == "admin" else "Grant Admin Rights",
@@ -478,7 +485,7 @@ class NetworkCard(Gtk.Box):
         )
         menu.separator()
         menu.add("Properties", lambda: self._peer_properties(peer))
-        self._peer_menus.append((peer, (ping, shares), admin, kick))
+        self._peer_menus.append((peer, (ping, shares, *viewer), admin, kick))
         return menu
 
     def _member_action(self, command: str, peer: Peer) -> None:
@@ -848,18 +855,48 @@ class MainWindow(Gtk.ApplicationWindow):
         if result and result.get("reply"):
             self._message("Ping", str(result["reply"]))
 
-    def open_shared_folders(self, address: str) -> None:
+    def _reachable_address(self, address: str) -> IPv4Address | None:
         if not self.can_edit_networks or not self.status.tap:
-            return
+            return None
         try:
             peer = IPv4Address(address)
+            if peer.packed[0] == 26:
+                return peer
         except ValueError:
-            self._show_error("Invalid VPN address")
-            return
-        if peer.packed[0] == 26:
+            pass
+        self._show_error("Invalid VPN address")
+        return None
+
+    def open_shared_folders(self, address: str) -> None:
+        peer = self._reachable_address(address)
+        if peer is not None:
             self._open_url(f"smb://{peer}/")
-        else:
-            self._show_error("Invalid VPN address")
+
+    def open_viewer(self, address: str, mode: str) -> None:
+        peer = self._reachable_address(address)
+        if peer is None:
+            return
+        viewer = GLib.find_program_in_path(VIEWER_EXECUTABLE)
+        if viewer is None:
+            self._show_error("Install Radmin Compatible Viewer to use this action.")
+            return
+        try:
+            process = Gio.Subprocess.new(
+                [viewer, "--host", str(peer), "--port", "4899", "--mode", mode],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE,
+            )
+        except GLib.Error:
+            self._show_error("Could not launch Radmin Compatible Viewer.")
+            return
+
+        def exited(source: Gio.Subprocess, result: Gio.AsyncResult) -> None:
+            try:
+                source.wait_check_finish(result)
+            except GLib.Error:
+                if not self._closed:
+                    self._show_error("Could not launch Radmin Compatible Viewer.")
+
+        process.wait_check_async(None, exited)
 
     def _open_url(self, address: str) -> None:
         def launched(_source: Gio.AppInfo | None, result: Gio.AsyncResult) -> None:
