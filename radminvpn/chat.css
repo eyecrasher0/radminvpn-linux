@@ -1,0 +1,140 @@
+.chat-window {
+    font-size: 13px;
+}
+
+.chat-window .chat-sidebar,
+.chat-window .chat-heading,
+.chat-window .chat-details,
+.chat-window .chat-composer {
+    background-color: @panel;
+    padding: 10px;
+}
+
+.chat-window .chat-sidebar {
+    border-right: 1px solid @edge;
+}
+
+.chat-window .chat-details {
+    border-left: 1px solid @edge;
+}
+
+.chat-window .chat-heading {
+    min-height: 34px;
+    border-bottom: 1px solid @edge;
+}
+
+.chat-window .chat-composer {
+    border-top: 1px solid @edge;
+}
+
+.chat-window .chat-title {
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.chat-window .chat-section > title {
+    color: @muted;
+    padding: 3px 0;
+    font-weight: bold;
+}
+
+.chat-window .chat-conversations {
+    background-color: transparent;
+    color: @text;
+}
+
+.chat-window .chat-conversation {
+    min-height: 28px;
+    padding: 0 6px;
+    border-radius: 3px;
+}
+
+.chat-window .chat-conversation:hover,
+.chat-window .chat-conversation:selected {
+    background-color: @selection;
+    color: @text;
+}
+
+.chat-window .chat-unread {
+    min-width: 10px;
+    padding: 1px 4px;
+    border-radius: 10px;
+    background-color: #3669a4;
+    color: #fff;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+.chat-window .chat-notice,
+.chat-window .chat-timeline {
+    padding: 12px;
+}
+
+.chat-window .chat-bubble {
+    padding: 6px 9px;
+    border-radius: 6px;
+    background-color: @panel;
+}
+
+.chat-window .chat-bubble.is-outgoing {
+    background-color: @selection;
+}
+
+.chat-window .chat-author {
+    font-weight: bold;
+}
+
+.chat-window .chat-muted,
+.chat-window .chat-system-event,
+.chat-window .chat-message-state,
+.chat-window .chat-presence {
+    color: @muted;
+    font-size: 11px;
+}
+
+.chat-window .chat-message-state.is-read,
+.chat-window .chat-presence.is-online {
+    color: @turquoise;
+}
+
+.chat-window .chat-member {
+    padding: 3px 0;
+}
+
+.chat-window button.chat-tool,
+.chat-window menubutton.chat-tool > button {
+    min-width: 27px;
+    min-height: 27px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border: 1px solid @edge;
+    border-radius: 4px;
+    color: @text;
+}
+
+.chat-window button.chat-tool:hover,
+.chat-window button.chat-tool:checked,
+.chat-window menubutton.chat-tool > button:hover,
+.chat-window menubutton.chat-tool > button:checked {
+    background: @selection;
+}
+
+.chat-window button.chat-tool:disabled,
+.chat-window menubutton.chat-tool > button:disabled {
+    color: @muted;
+}
+
+.chat-window .chat-composer entry {
+    min-height: 27px;
+    padding: 0 7px;
+    border: 1px solid @edge;
+    border-radius: 4px;
+    box-shadow: none;
+    background: @canvas;
+    color: @text;
+}
+
+.chat-window .chat-composer entry:focus-within {
+    border-color: @turquoise;
+}
