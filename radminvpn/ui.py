@@ -768,7 +768,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _sync(self) -> None:
         state = self.status.state
         status_text = STATUS_LABELS[state]
-        if self._operation == "connect":
+        if self._operation in ("connect", "reconnect"):
             state, status_text = "connecting", STATUS_LABELS["connecting"]
         elif self._operation == "disconnect":
             state, status_text = "connecting", "Disconnecting…"
@@ -835,10 +835,11 @@ class MainWindow(Gtk.ApplicationWindow):
         *,
         password: str | None = None,
         on_success: Callable[[dict[str, Any] | None], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
     ) -> None:
         if self._operation is not None:
             return
-        if args[0] not in {"connect", "disconnect", "rename"} and not self.can_edit_networks:
+        if args[0] not in {"connect", "disconnect", "reconnect", "rename"} and not self.can_edit_networks:
             self._show_error("Connect to the VPN first.")
             return
         self._revision += 1
@@ -851,7 +852,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if self._closed:
                 return
             if error is not None:
-                self._show_error(error)
+                (on_error or self._show_error)(error)
             elif on_success is not None:
                 on_success(result)
             self._fetch_status()
@@ -1129,6 +1130,10 @@ class MainWindow(Gtk.ApplicationWindow):
             nonlocal saved, message
             if settings == saved:
                 return True
+            if self._operation is not None:
+                message = "Wait for the previous request to finish"
+                refresh_notice()
+                return False
             try:
                 save_proxy(directory, settings)
             except OSError as problem:
@@ -1140,19 +1145,18 @@ class MainWindow(Gtk.ApplicationWindow):
                 enabled.set_sensitive(False)
                 grid.set_sensitive(False)
                 message = "Applying proxy settings…"
-                self.backend.request(("reconnect",), reconnected)
+                self.run_command(("reconnect",), on_success=lambda _result: reconnected(), on_error=reconnected)
             else:
                 message = "Proxy settings saved."
             refresh_notice()
             return True
 
-        def reconnected(_result: dict[str, Any] | None, problem: str | None) -> None:
+        def reconnected(problem: str | None = None) -> None:
             nonlocal message
             enabled.set_sensitive(True)
             grid.set_sensitive(enabled.get_active())
             message = problem or "Proxy settings saved."
             refresh_notice()
-            self._fetch_status()
 
         def apply() -> None:
             nonlocal message
