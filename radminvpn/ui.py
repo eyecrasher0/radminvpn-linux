@@ -7,6 +7,7 @@ import socket
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from ipaddress import IPv4Address
 from pathlib import Path
 from threading import Thread
 from typing import Any
@@ -356,7 +357,7 @@ class NetworkCard(Gtk.Box):
         self._texts = TextBindings(window.translate)
         self._peer_texts = TextBindings(window.translate)
         self._last_peers: tuple[Peer, ...] | None = None
-        self._peer_menus: list[tuple[Peer, Gtk.Button, Gtk.Button, Gtk.Button]] = []
+        self._peer_menus: list[tuple[Peer, tuple[Gtk.Button, ...], Gtk.Button, Gtk.Button]] = []
         self.header = Gtk.Box(css_classes=["network-header"])
         self.append(self.header)
 
@@ -444,8 +445,10 @@ class NetworkCard(Gtk.Box):
         can_edit = self.window.can_edit_networks
         for item in (self.enable, self.disable, self.leave, self.delete):
             item.set_sensitive(can_edit)
-        for peer, ping, admin, kick in self._peer_menus:
-            ping.set_sensitive(can_edit and self.window.status.tap and self.network.enabled and peer.online)
+        for peer, online_actions, admin, kick in self._peer_menus:
+            reachable = can_edit and self.window.status.tap and self.network.enabled and peer.online
+            for action in online_actions:
+                action.set_sensitive(reachable)
             admin.set_visible(self.network.role == "admin")
             kick.set_visible(self.network.role == "admin")
             admin.set_sensitive(can_edit)
@@ -466,6 +469,7 @@ class NetworkCard(Gtk.Box):
         menu.add("Copy IP Address", lambda: self.window.copy(peer.ip))
         menu.separator()
         ping = menu.add("Ping", lambda: self.window.ping(peer.ip))
+        shares = menu.add("Shared Folders", lambda: self.window.open_shared_folders(peer.ip))
         menu.separator()
         kick = menu.add("Remove", lambda: self._member_action("kick", peer))
         admin = menu.add(
@@ -474,7 +478,7 @@ class NetworkCard(Gtk.Box):
         )
         menu.separator()
         menu.add("Properties", lambda: self._peer_properties(peer))
-        self._peer_menus.append((peer, ping, admin, kick))
+        self._peer_menus.append((peer, (ping, shares), admin, kick))
         return menu
 
     def _member_action(self, command: str, peer: Peer) -> None:
@@ -586,7 +590,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("create", "Insert", lambda: self._network_form("create")),
             ("join", "KP_Add", lambda: self._network_form("join")),
             ("help", "F1", lambda: self._open_url(HELP_URL)),
-            ("close", "<Primary>q", self.close),
+            ("close", "<Primary>q", self._exit),
         )
         for name, key, callback in shortcuts:
             action = Gio.SimpleAction.new(name, None)
@@ -608,7 +612,7 @@ class MainWindow(Gtk.ApplicationWindow):
         system.add("Change Name", self._rename)
         system.add("Settings", self._settings)
         system.separator()
-        system.add("Exit", self.close)
+        self.exit_item = system.add("Exit", self._exit)
         strip.append(system)
         network = Menu(self._texts, label(), "Network", "bar-menu")
         self.create_item = network.add(NETWORK_TITLES["create"], lambda: self._network_form("create"), "Ins")
@@ -752,6 +756,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.copy_address.set_sensitive(bool(self.status.ip))
         self.device_text.set_text(self.status.name or self._initial_name)
         self.device.set_sensitive(self._operation is None)
+        self.exit_item.set_sensitive(self._operation is None)
         for action in (self.create_button, self.join_button, self.create_item, self.join_item):
             action.set_sensitive(self.can_edit_networks)
         self._update_networks()
@@ -825,6 +830,9 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             self.run_command(("connect",))
 
+    def _exit(self) -> None:
+        self.run_command(("disconnect",), on_success=lambda _result: self.close())
+
     def _copy_address(self) -> None:
         if self.status.ip:
             self.copy(self.status.ip)
@@ -840,11 +848,28 @@ class MainWindow(Gtk.ApplicationWindow):
         if result and result.get("reply"):
             self._message("Ping", str(result["reply"]))
 
-    def _open_url(self, address: str) -> None:
+    def open_shared_folders(self, address: str) -> None:
+        if not self.can_edit_networks or not self.status.tap:
+            return
         try:
-            Gio.AppInfo.launch_default_for_uri(address)
-        except GLib.Error as error:
-            self._show_error(error.message)
+            peer = IPv4Address(address)
+        except ValueError:
+            self._show_error("Invalid VPN address")
+            return
+        if peer.packed[0] == 26:
+            self._open_url(f"smb://{peer}/")
+        else:
+            self._show_error("Invalid VPN address")
+
+    def _open_url(self, address: str) -> None:
+        def launched(_source: Gio.AppInfo | None, result: Gio.AsyncResult) -> None:
+            try:
+                Gio.AppInfo.launch_default_for_uri_finish(result)
+            except GLib.Error as error:
+                if not self._closed:
+                    self._show_error(error.message)
+
+        Gio.AppInfo.launch_default_for_uri_async(address, None, None, launched)
 
     def _about(self) -> None:
         from . import __version__
@@ -919,6 +944,36 @@ class MainWindow(Gtk.ApplicationWindow):
         appearance.append(error)
         texts.bind(stack.add_titled(appearance, "theme", "").set_title, "Theme")
 
+        advanced = vertical_box(css="settings-page", spacing=7)
+        automatic = Gtk.Switch(halign=Gtk.Align.START, active=application.automatic_updates)
+        automatic_notice = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
+        automatic_error = None
+
+        def automatic_changed(switch: Gtk.Switch, _property: Any) -> None:
+            nonlocal automatic_error
+            enabled = switch.get_active()
+            if enabled == application.automatic_updates:
+                return
+            try:
+                application.set_automatic_updates(enabled)
+            except OSError as problem:
+                automatic_error = str(problem)
+                switch.set_active(application.automatic_updates)
+            else:
+                automatic_error = None
+                if not enabled:
+                    self._pending_update = None
+            automatic_notice.set_text(self.diagnostic(automatic_error) or "")
+
+        advanced.append(texts.label("Automatic updates"))
+        texts.bind(
+            lambda text: automatic.update_property([Gtk.AccessibleProperty.LABEL], [text]),
+            "Automatic updates",
+        )
+        advanced.append(automatic)
+        advanced.append(automatic_notice)
+        automatic.connect("notify::active", automatic_changed)
+
         updates = vertical_box(css="settings-page", spacing=7)
         update_status = ""
         update_notice = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
@@ -951,6 +1006,7 @@ class MainWindow(Gtk.ApplicationWindow):
         def refresh_language() -> None:
             texts.refresh()
             error.set_text(self.diagnostic(theme_error) or "")
+            automatic_notice.set_text(self.diagnostic(automatic_error) or "")
             show_update_status(update_status)
             self._texts.refresh()
             for card in self._cards.values():
@@ -959,6 +1015,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         language = self._language_page(texts, refresh_language)
         texts.bind(stack.add_titled(language, "language", "").set_title, "Language")
+        texts.bind(stack.add_titled(advanced, "advanced", "").set_title, "Advanced")
         texts.bind(stack.add_titled(updates, "updates", "").set_title, "Updates")
         dialog.present()
 
@@ -1024,6 +1081,9 @@ class MainWindow(Gtk.ApplicationWindow):
         return language
 
     def check_for_update(self, callback: UpdateCheckHandler | None = None) -> None:
+        application = self.get_application()
+        if callback is None and not application.automatic_updates:
+            return
         if callback is not None:
             self._update_check_callback = callback
         if self._update_check_running:
@@ -1038,7 +1098,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if not self._closed:
                 if notify is not None:
                     notify(update, problem)
-                if update is not None:
+                if update is not None and (notify is not None or application.automatic_updates):
                     self._pending_update = update
                     self._offer_update()
             return GLib.SOURCE_REMOVE
@@ -1498,6 +1558,12 @@ class Application(Gtk.Application):
         except (OSError, ValueError):
             language = None
         self.language = language if isinstance(language, str) and language in i18n.LANGUAGES else i18n.DEFAULT_LANGUAGE
+        self.automatic_updates_file = self.backend.directory / "updates.json"
+        try:
+            automatic_updates = private_json(self.automatic_updates_file, 64)
+        except (OSError, ValueError):
+            automatic_updates = None
+        self.automatic_updates = automatic_updates is not False
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
@@ -1520,6 +1586,11 @@ class Application(Gtk.Application):
         if language != self.language:
             save_private_json(self.language_file, language)
             self.language = language
+
+    def set_automatic_updates(self, enabled: bool) -> None:
+        if enabled != self.automatic_updates:
+            save_private_json(self.automatic_updates_file, enabled)
+            self.automatic_updates = enabled
 
     def translate(self, message: str, **values: str) -> str:
         return i18n.translate(self.language, message, **values)

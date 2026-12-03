@@ -6,7 +6,8 @@ arch=('any')
 url='https://github.com/eyecrasher0/radminvpn-linux'
 license=('GPL-3.0-only')
 depends=('gtk4' 'iproute2' 'iputils' 'polkit' 'python' 'python-cairo' 'python-gobject' 'python-pycryptodomex')
-optdepends=('polkit-gnome: authorization agent for standalone window managers')
+optdepends=('polkit-gnome: authorization agent for standalone window managers'
+            'gvfs-smb: Windows shares in GIO file managers')
 
 package() {
     install -Dm755 "$startdir/radminvpn-linux" "$pkgdir/usr/bin/radminvpn-linux"
