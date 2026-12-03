@@ -98,6 +98,8 @@ def start_service(directory):
 
 def request_for(args):
     request = {"command": args.command}
+    if getattr(args, "member_joins", False):
+        request["member_joins"] = True
     if hasattr(args, "name"):
         request["name"] = args.name
     if getattr(args, "password_stdin", False):
@@ -159,7 +161,7 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--state-dir", type=Path, default=default_directory())
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status")
+    commands.add_parser("status").add_argument("--member-joins", action="store_true", help=argparse.SUPPRESS)
     connect = commands.add_parser("connect")
     connect.add_argument("--name")
     connect.add_argument("--no-tap", action="store_true", help="test the server connection without Linux TAP")

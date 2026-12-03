@@ -34,8 +34,8 @@ class Service:
         self.actions = asyncio.Lock()
         self.no_tap = False
 
-    def status(self):
-        return {
+    def status(self, *, include_member_joins=False):
+        status = {
             "state": self.state,
             "message": self.message,
             "name": self.identity.name if self.identity else None,
@@ -43,6 +43,10 @@ class Service:
             "tap": bool(self.client and self.client.tap),
             "networks": self.client.networks() if self.client else [],
         }
+        if include_member_joins and self.client is not None and self.state == "online":
+            status["member_join_session"] = self.client.member_join_session
+            status["member_joins"] = list(self.client.member_joins)
+        return status
 
     async def run_connection(self, name, no_tap):
         self.state = "connecting"
@@ -99,7 +103,7 @@ class Service:
             raise ValueError("Invalid VPN command")
         command = data.get("command")
         if command == "status":
-            return self.status()
+            return self.status(include_member_joins=data.get("member_joins") is True)
         async with self.actions:
             if command == "connect":
                 if self.connection is None or self.connection.done():

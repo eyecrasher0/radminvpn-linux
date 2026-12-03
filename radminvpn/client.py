@@ -1,7 +1,10 @@
 import asyncio
+from collections import deque
 from contextlib import suppress
 from ipaddress import IPv4Address
 import logging
+from time import monotonic
+from uuid import uuid4
 
 from .codec import ProtocolError
 from .control import Control
@@ -35,10 +38,16 @@ class VpnClient:
         self.inboxes = {}
         self.retry = {}
         self.slots = asyncio.Semaphore(12)
+        self.member_join_session = uuid4().hex
+        self.member_joins = deque(maxlen=64)
+        self._member_join_sequence = 0
+        self._memberships = {}
+        self._joining_network = None
 
     async def __aenter__(self):
         try:
             self.control = await self.attach()
+            self._track_member_joins()
             self.control_tasks = (
                 asyncio.create_task(self.control.read_events(self.on_signal, self.refresh)),
                 asyncio.create_task(self.control.heartbeat()),
@@ -109,7 +118,33 @@ class VpnClient:
             for group in roster.networks.values()
         ]
 
+    def _track_member_joins(self):
+        roster = self.control.roster
+        memberships = {
+            group.guid: {rid for rid, role in group.peers.items() if role}
+            for group in roster.networks.values()
+            if group.role and group.guid.hex() not in self.disabled
+        }
+        for guid, members in memberships.items():
+            previous = self._memberships.get(guid)
+            network = roster.networks[guid]
+            if previous is None or network.name == self._joining_network:
+                continue
+            for rid in sorted(members - previous):
+                peer = roster.peers.get(rid)
+                if peer is None:
+                    continue
+                self._member_join_sequence += 1
+                self.member_joins.append({
+                    "sequence": self._member_join_sequence,
+                    "network": network.name,
+                    "member": peer.name or peer.ip,
+                    "occurred_at": monotonic(),
+                })
+        self._memberships = memberships
+
     def refresh(self):
+        self._track_member_joins()
         if self.tap is None:
             return
         self.eligible = self.control.roster.active_peers(self.disabled)
@@ -250,17 +285,21 @@ class VpnClient:
             self.tap.write(frame)
 
     async def action(self, command, name, password, *, target=None, cursor=0, public=False):
-        if command in ("enable", "disable"):
-            guid = self.control.roster.by_name(name).guid.hex()
-            updated = self.disabled - {guid} if command == "enable" else self.disabled | {guid}
-            if self.directory is not None:
-                save_private_json(self.directory / "networks.json", sorted(updated))
-            self.disabled = updated
-            result = {"name": name, "enabled": command == "enable"}
-        else:
-            result = await self.control.action(command, name, password, target=target, cursor=cursor, public=public)
-        self.refresh()
-        return result
+        self._joining_network = name if command == "join" else None
+        try:
+            if command in ("enable", "disable"):
+                guid = self.control.roster.by_name(name).guid.hex()
+                updated = self.disabled - {guid} if command == "enable" else self.disabled | {guid}
+                if self.directory is not None:
+                    save_private_json(self.directory / "networks.json", sorted(updated))
+                self.disabled = updated
+                result = {"name": name, "enabled": command == "enable"}
+            else:
+                result = await self.control.action(command, name, password, target=target, cursor=cursor, public=public)
+            self.refresh()
+            return result
+        finally:
+            self._joining_network = None
 
     async def ping(self, remote):
         address = str(IPv4Address(remote))

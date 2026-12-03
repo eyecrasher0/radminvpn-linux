@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from . import i18n
+from .notifications import DesktopNotifications
 from .proxy import ProxySettings, read_proxy, save_proxy
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
@@ -52,6 +53,14 @@ class Network:
 
 
 @dataclass(frozen=True)
+class MemberJoin:
+    sequence: int
+    network: str
+    member: str
+    occurred_at: float
+
+
+@dataclass(frozen=True)
 class Status:
     state: str = "offline"
     name: str | None = None
@@ -59,6 +68,8 @@ class Status:
     tap: bool = False
     message: str | None = None
     networks: tuple[Network, ...] = ()
+    member_join_session: str | None = None
+    member_joins: tuple[MemberJoin, ...] = ()
 
     @classmethod
     def from_reply(cls, result: dict[str, Any]) -> Status:
@@ -71,6 +82,8 @@ class Status:
             ip=result.get("ip"),
             tap=result.get("tap", False),
             message=result.get("message"),
+            member_join_session=result.get("member_join_session"),
+            member_joins=tuple(MemberJoin(**event) for event in result.get("member_joins", ())),
             networks=tuple(
                 Network(
                     name=network["name"],
@@ -524,6 +537,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.diagnostic = application.diagnostic
         self._texts = TextBindings(self.translate)
         self.status = Status()
+        self._last_member_join = 0
         self._initial_name = socket.gethostname()
         self._closed = False
         self._status_pending = False
@@ -723,6 +737,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 return
             if revision == self._revision and not self._operation_running:
                 self._operation = None
+                previous_session = self.status.member_join_session
                 if error is None:
                     try:
                         self.status = Status.from_reply(result or {})
@@ -731,11 +746,24 @@ class MainWindow(Gtk.ApplicationWindow):
                 if error is not None:
                     self.status = Status(state="error", name=self.status.name, message=error)
                 self._sync()
+                self._notify_member_joins(previous_session)
                 self._offer_update()
             if self._status_queued:
                 self._fetch_status()
 
-        self.backend.request(("status",), refreshed)
+        self.backend.request(("status", "--member-joins"), refreshed)
+
+    def _notify_member_joins(self, previous_session: str | None) -> None:
+        if self.status.state != "online" or self.status.member_join_session is None:
+            return
+        joins = self.status.member_joins
+        if self.status.member_join_session != previous_session:
+            self._last_member_join = joins[-1].sequence if joins else 0
+            return
+        for joined in joins:
+            if joined.sequence > self._last_member_join:
+                self._last_member_join = joined.sequence
+                self.get_application().notify_member_join(joined)
 
     def _sync(self) -> None:
         state = self.status.state
@@ -1057,6 +1085,8 @@ class MainWindow(Gtk.ApplicationWindow):
         language = self._language_page(texts, refresh_language)
         texts.bind(stack.add_titled(language, "language", "").set_title, "Language")
         texts.bind(stack.add_titled(advanced, "advanced", "").set_title, "Advanced")
+        notifications = self._notifications_page(texts)
+        texts.bind(stack.add_titled(notifications, "notifications", "").set_title, "Notifications")
         texts.bind(stack.add_titled(updates, "updates", "").set_title, "Updates")
         dialog.present()
 
@@ -1156,6 +1186,46 @@ class MainWindow(Gtk.ApplicationWindow):
         proxy.append(notice)
         refresh_notice()
         return proxy, refresh_notice
+
+    def _notifications_page(self, texts: TextBindings) -> Gtk.Box:
+        page = vertical_box(css="settings-page", spacing=7)
+        notifications = self.get_application().notifications
+        error = texts.label("Could not save notification settings.")
+        error.set_wrap(True)
+        error.set_visible(False)
+
+        def changed(toggle: Gtk.Switch, _property: Any, key: str) -> None:
+            preferences = notifications.preferences
+            active = toggle.get_active()
+            if active == getattr(preferences, key):
+                return
+            try:
+                notifications.set_preferences(replace(preferences, **{key: active}))
+            except OSError:
+                toggle.set_active(not active)
+                error.set_visible(True)
+            else:
+                error.set_visible(False)
+
+        for key, message in (
+            ("desktop_notifications", "Desktop notifications"),
+            ("allow_sound", "Allow sound"),
+            ("respect_focus_mode", "Respect system Focus Mode"),
+        ):
+            row = Gtk.Box(spacing=8)
+            description = Gtk.Label(xalign=0, hexpand=True, wrap=True, max_width_chars=24)
+            texts.bind(description.set_text, message)
+            row.append(description)
+            toggle = Gtk.Switch(active=getattr(notifications.preferences, key), valign=Gtk.Align.CENTER)
+            texts.bind(
+                lambda text, control=toggle: control.update_property([Gtk.AccessibleProperty.LABEL], [text]),
+                message,
+            )
+            toggle.connect("notify::active", changed, key)
+            row.append(toggle)
+            page.append(row)
+        page.append(error)
+        return page
 
     def _language_page(self, texts: TextBindings, refresh_language: Callable[[], None]) -> Gtk.Box:
         language = vertical_box(css="settings-page", spacing=4)
@@ -1683,6 +1753,7 @@ class Application(Gtk.Application):
         flags = Gio.ApplicationFlags(0) if state_dir is None else Gio.ApplicationFlags.NON_UNIQUE
         super().__init__(application_id=APP_ID, flags=flags)
         self.backend = Backend(state_dir)
+        self.notifications = DesktopNotifications(self.backend.directory, APP_ID, APP_TITLE)
         self.restart_launcher: Path | None = None
         self.theme_file = self.backend.directory / "theme.json"
         try:
@@ -1732,6 +1803,12 @@ class Application(Gtk.Application):
 
     def translate(self, message: str, **values: str) -> str:
         return i18n.translate(self.language, message, **values)
+
+    def notify_member_join(self, joined: MemberJoin) -> None:
+        summary = self.translate(
+            "{member} joined the network “{network}”", member=joined.member, network=joined.network,
+        )
+        self.notifications.send(summary, joined.occurred_at)
 
     def diagnostic(self, message: str | None) -> str | None:
         return i18n.diagnostic(self.language, message)

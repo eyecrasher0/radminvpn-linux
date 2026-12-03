@@ -12,8 +12,9 @@ def default_directory():
     return state / "radminvpn-linux"
 
 
-def private_directory(directory):
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+def private_directory(directory, *, create=True):
+    if create:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = directory.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
         raise OSError("The VPN profile must be owned by the current user")
