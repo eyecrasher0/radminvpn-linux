@@ -15,6 +15,7 @@ import struct
 
 from .codec import ProtocolError
 from . import __version__
+from .proxy import read_proxy
 from .storage import private_directory, read_identity, save_identity
 
 
@@ -29,6 +30,7 @@ class Service:
         self.message = None
         self.client = None
         self.connection = None
+        self.connection_name = None
         self.actions = asyncio.Lock()
         self.no_tap = False
 
@@ -49,13 +51,17 @@ class Service:
             from .client import VpnClient
             from .control import register
 
+            proxy = read_proxy(self.directory)
+            connection_options = {"proxy": proxy} if proxy.enabled else {}
+            if proxy.enabled:
+                self.message = f"Connecting via proxy {proxy.endpoint}"
             if self.identity is None:
                 log.info("Registering this device")
-                identity = await asyncio.wait_for(register(name), timeout=30)
+                identity = await asyncio.wait_for(register(name, **connection_options), timeout=30)
                 save_identity(self.directory, identity)
                 self.identity = identity
                 log.info("VPN registration completed")
-            async with VpnClient(self.identity, no_tap=no_tap, directory=self.directory) as client:
+            async with VpnClient(self.identity, no_tap=no_tap, directory=self.directory, **connection_options) as client:
                 self.client = client
                 self.state = "online"
                 self.message = "Test mode without a network adapter" if no_tap else None
@@ -74,6 +80,7 @@ class Service:
     def start(self, name, no_tap):
         self.state = "connecting"
         self.message = None
+        self.connection_name = name
         self.no_tap = no_tap
         self.connection = asyncio.create_task(self.run_connection(name, no_tap))
 
@@ -103,6 +110,12 @@ class Service:
             if command == "disconnect":
                 await self.disconnect()
                 return None
+            if command == "reconnect":
+                if self.connection is not None and not self.connection.done():
+                    name = self.identity.name if self.identity is not None else self.connection_name
+                    await self.disconnect()
+                    self.start(name, self.no_tap)
+                return self.status()
             if command == "rename":
                 if self.identity is None:
                     raise ValueError("Choose a name when you first connect")

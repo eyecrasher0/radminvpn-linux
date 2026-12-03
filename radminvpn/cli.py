@@ -123,9 +123,13 @@ def execute(directory, request):
     try:
         if command == "connect":
             call_service(directory, {"command": "status"}, restart_idle=True)
+        if command == "reconnect":
+            current = call_service(directory, {"command": "status"})
+            if current.get("version") != __version__:
+                return reconnect_older_service(directory, current)
         return call_service(directory, request)
     except (FileNotFoundError, ConnectionRefusedError):
-        if command == "status":
+        if command in ("status", "reconnect"):
             return {"ok": True, "result": offline(directory), "error": None}
         if command == "disconnect":
             return {"ok": True, "result": None, "error": None}
@@ -133,6 +137,20 @@ def execute(directory, request):
             raise OSError("Connect to the VPN first")
     start_service(directory)
     return call_service(directory, request)
+
+
+def reconnect_older_service(directory, current):
+    if not current["ok"] or current["result"]["state"] not in ("online", "connecting"):
+        return current
+    dropped = call_service(directory, {"command": "disconnect"})
+    if not dropped["ok"]:
+        return dropped
+    status = current["result"]
+    return execute(directory, {
+        "command": "connect",
+        "name": status.get("name"),
+        "no_tap": status.get("message") == "Test mode without a network adapter",
+    })
 
 
 def main():
@@ -146,6 +164,7 @@ def main():
     connect.add_argument("--name")
     connect.add_argument("--no-tap", action="store_true", help="test the server connection without Linux TAP")
     commands.add_parser("disconnect")
+    commands.add_parser("reconnect")
     for command in ("join", "create", "leave", "delete", "rename", "enable", "disable"):
         entry = commands.add_parser(command)
         entry.add_argument("name")

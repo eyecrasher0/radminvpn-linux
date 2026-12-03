@@ -5,7 +5,7 @@ pkgdesc='Native Linux client for Radmin VPN networks'
 arch=('any')
 url='https://github.com/eyecrasher0/radminvpn-linux'
 license=('GPL-3.0-only')
-depends=('gtk4' 'iproute2' 'iputils' 'polkit' 'python' 'python-cairo' 'python-gobject' 'python-pycryptodomex')
+depends=('gtk4' 'iproute2' 'iputils' 'polkit' 'python' 'python-cairo' 'python-gobject' 'python-pycurl' 'python-pycryptodomex')
 optdepends=('polkit-gnome: authorization agent for standalone window managers'
             'gvfs-smb: Windows shares in GIO file managers')
 

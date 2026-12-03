@@ -88,6 +88,11 @@ RUSSIAN = {
     "No matching languages": "Подходящие языки не найдены",
     "Advanced": "Дополнительно",
     "Automatic updates": "Автоматические обновления",
+    "Use a proxy server": "Использовать прокси-сервер",
+    "Address:": "Адрес:",
+    "Port:": "Порт:",
+    "Username:": "Имя пользователя:",
+    "Save": "Сохранить",
     "Updates": "Обновления",
     "Check for Updates": "Проверить обновления",
     "Checking for updates…": "Проверка обновлений…",
@@ -125,6 +130,16 @@ RUSSIAN = {
 }
 
 ERRORS = {
+    "Invalid proxy settings.": "Некорректные настройки прокси.",
+    "Invalid proxy address format.": "Некорректный формат адреса прокси.",
+    "Enter a proxy address.": "Введите адрес прокси.",
+    "Enter a proxy port between 1 and 65535.": "Введите порт прокси от 1 до 65535.",
+    "Invalid proxy credentials.": "Некорректные данные для входа на прокси.",
+    "Proxy authentication failed.": "Не удалось пройти проверку подлинности на прокси.",
+    "Could not connect through the proxy.": "Не удалось подключиться через прокси.",
+    "HTTP proxy support requires PycURL.": "Для HTTP-прокси требуется PycURL.",
+    "Applying proxy settings…": "Применение настроек прокси…",
+    "Proxy settings saved.": "Настройки прокси сохранены.",
     "Could not start the VPN service.": "Не удалось запустить службу VPN.",
     "The VPN service did not respond in time.": "Время ожидания ответа службы VPN истекло.",
     "The VPN service returned an invalid response.": "Служба VPN вернула некорректный ответ.",
@@ -237,6 +252,7 @@ ERRORS = {
 }
 
 ERROR_DETAILS = (
+    (r"Connecting via proxy (.+)", "Подключение через прокси {}"),
     (r"VPN message is missing field ([0-9a-f]{8})", "В сообщении VPN отсутствует поле {}."),
     (r"VPN message is missing numeric field ([0-9a-f]{8})", "В сообщении VPN отсутствует числовое поле {}."),
     (r"Invalid length for numeric field ([0-9a-f]{8})", "Недопустимая длина числового поля {}."),

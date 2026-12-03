@@ -17,10 +17,11 @@ log = logging.getLogger(__name__)
 
 
 class VpnClient:
-    def __init__(self, identity, no_tap=False, directory=None):
+    def __init__(self, identity, no_tap=False, directory=None, *, proxy=None):
         self.identity = identity
         self.no_tap = no_tap
         self.directory = directory
+        self.proxy = proxy
         self.disabled = disabled_networks(directory) if directory is not None else set()
         self.control = None
         self.tap = None
@@ -58,7 +59,7 @@ class VpnClient:
     async def attach(self):
         for delay in (1, 3, None):
             try:
-                return await asyncio.wait_for(Control.attach(self.identity), 15)
+                return await asyncio.wait_for(Control.attach(self.identity, proxy=self.proxy), 15)
             except (OSError, ProtocolError):
                 if delay is None:
                     raise
@@ -203,7 +204,7 @@ class VpnClient:
         try:
             async with asyncio.timeout(60), self.slots:
                 if offer is None:
-                    coordinator, offer, server, hosts = await outgoing_coordinator(self.identity, peer)
+                    coordinator, offer, server, hosts = await outgoing_coordinator(self.identity, peer, proxy=self.proxy)
                     attempt = Negotiation(self, offer, coordinator, None, server, hosts or self.control.ues)
                 else:
                     attempt = Negotiation(self, offer, self.control.channel, inbox, hosts=self.control.ues)

@@ -52,9 +52,10 @@ class Ticket:
         return cls(host, port, ticket)
 
 
-async def outgoing_coordinator(identity, peer):
+async def outgoing_coordinator(identity, peer, *, proxy=None):
     channel = await open_control_channel(
         peer.coordinator, CONTROL_PORT, 5, identity.rid, bytes.fromhex(identity.credential),
+        proxy=proxy,
     )
     try:
         await channel.send(login(identity.name, peer.rid))
@@ -85,8 +86,8 @@ def remote_mac(fields):
     return mac
 
 
-async def open_relay(ticket):
-    channel = await Channel.open(ticket.host, ticket.port)
+async def open_relay(ticket, *, proxy=None):
+    channel = await Channel.open(ticket.host, ticket.port, proxy=proxy)
     try:
         await channel.send(number(RELAY_STATE, 1) + number(0x0100032B, 2) + tlv(TICKET, ticket.value))
         reply = Fields(await asyncio.wait_for(channel.receive(8192), 33))

@@ -11,6 +11,7 @@ from Cryptodome.Hash import MD4
 from Cryptodome.PublicKey import RSA
 
 from .codec import ProtocolError
+from .proxy import open_proxy_tunnel
 
 MAX_FRAME = 4 << 20
 RSA_MODULUS = int(
@@ -96,9 +97,12 @@ class Channel:
         self.send_lock = asyncio.Lock()
 
     @classmethod
-    async def open(cls, host, port):
-        family = socket.AF_INET6 if ip_address(host).version == 6 else socket.AF_INET
-        reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, family=family), 10)
+    async def open(cls, host, port, *, proxy=None):
+        if proxy is None:
+            family = socket.AF_INET6 if ip_address(host).version == 6 else socket.AF_INET
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port, family=family), 10)
+        else:
+            reader, writer = await open_proxy_tunnel(proxy, host, port)
         return cls(reader, writer)
 
     async def read_raw(self, size):
@@ -140,8 +144,8 @@ class Channel:
             pass
 
 
-async def open_control_channel(host, port, purpose, rid, credential, modulus=RSA_MODULUS):
-    channel = await Channel.open(host, port)
+async def open_control_channel(host, port, purpose, rid, credential, modulus=RSA_MODULUS, *, proxy=None):
+    channel = await Channel.open(host, port, proxy=proxy)
     try:
         secret = secrets.token_bytes(64)
         marker = struct.pack("<I", 3)

@@ -176,7 +176,7 @@ class Negotiation:
     async def try_relay(self, ticket):
         if self.initiate:
             await self.relay_allowed.wait()
-        stream = await open_relay(ticket)
+        stream = await open_relay(ticket, proxy=self.owner.proxy)
         await self.authenticate(stream, RELAY_TCP, timeout=25)
 
     async def map_udp(self):

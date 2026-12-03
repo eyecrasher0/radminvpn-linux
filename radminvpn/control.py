@@ -12,6 +12,7 @@ from .messages import (
     AUTH_MESSAGE, AUTH_SEQUENCE, DEVICE, GUID, NETWORK_NAME, REQUEST, RID, STATUS,
     VIRTUAL_IP, Fields, Member, Network, message, number, text, tlv,
 )
+from .proxy import ProxyError
 from .storage import Identity
 from .wire import Initiator, UINT64, integer_bytes, open_control_channel, verifier
 
@@ -119,7 +120,7 @@ async def registration_reply(channel, name):
     raise ProtocolError("The server did not return a device profile")
 
 
-async def register(name):
+async def register(name, *, proxy=None):
     pending = deque([BOOTSTRAP])
     visited = set()
     checked_pool = False
@@ -127,6 +128,7 @@ async def register(name):
     last_error = None
     selector = secrets.randbelow(1000) + 1
     request = login(name)
+    connection_options = {"proxy": proxy} if proxy is not None else {}
     while len(visited) < MAX_REGISTRATION_SERVERS:
         if not pending:
             if checked_pool:
@@ -142,7 +144,7 @@ async def register(name):
         log.info("Using registration server %s", host)
         try:
             channel = await asyncio.wait_for(
-                open_control_channel(host, CONTROL_PORT, 3, selector, b"rpassword"), timeout=5,
+                open_control_channel(host, CONTROL_PORT, 3, selector, b"rpassword", **connection_options), timeout=5,
             )
         except (OSError, ProtocolError) as error:
             last_error = error
@@ -157,6 +159,8 @@ async def register(name):
         redirected = True
         log.info("Registration redirected to %s", ", ".join(reply))
         pending.extendleft(reversed(reply))
+    if isinstance(last_error, ProxyError):
+        raise last_error
     if redirected:
         raise ProtocolError("The registration servers could not find a working route. Try again later.") from last_error
     raise ProtocolError("Could not reach a VPN registration server. Check your connection and try again.") from last_error
@@ -311,9 +315,10 @@ class Control:
         return self.sequence + 100, self.sequence
 
     @classmethod
-    async def attach(cls, identity):
+    async def attach(cls, identity, *, proxy=None):
         channel = await open_control_channel(
             identity.home, CONTROL_PORT, 4, identity.rid, bytes.fromhex(identity.credential),
+            proxy=proxy,
         )
         try:
             await channel.send(login(identity.name))

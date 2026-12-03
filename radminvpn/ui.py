@@ -6,7 +6,7 @@ import os
 import socket
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ipaddress import IPv4Address
 from pathlib import Path
 from threading import Thread
@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from . import i18n
+from .proxy import ProxySettings, read_proxy, save_proxy
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
 
@@ -1010,6 +1011,8 @@ class MainWindow(Gtk.ApplicationWindow):
         advanced.append(automatic)
         advanced.append(automatic_notice)
         automatic.connect("notify::active", automatic_changed)
+        proxy_group, refresh_proxy = self._proxy_settings(texts)
+        advanced.append(proxy_group)
 
         updates = vertical_box(css="settings-page", spacing=7)
         update_status = ""
@@ -1044,6 +1047,7 @@ class MainWindow(Gtk.ApplicationWindow):
             texts.refresh()
             error.set_text(self.diagnostic(theme_error) or "")
             automatic_notice.set_text(self.diagnostic(automatic_error) or "")
+            refresh_proxy()
             show_update_status(update_status)
             self._texts.refresh()
             for card in self._cards.values():
@@ -1055,6 +1059,103 @@ class MainWindow(Gtk.ApplicationWindow):
         texts.bind(stack.add_titled(advanced, "advanced", "").set_title, "Advanced")
         texts.bind(stack.add_titled(updates, "updates", "").set_title, "Updates")
         dialog.present()
+
+    def _proxy_settings(self, texts: TextBindings) -> tuple[Gtk.Box, Callable[[], None]]:
+        directory = self.backend.directory
+        message = ""
+        try:
+            saved = read_proxy(directory)
+        except (OSError, ValueError) as problem:
+            saved = ProxySettings()
+            message = str(problem)
+        proxy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        proxy.append(texts.label("Use a proxy server"))
+        enabled = Gtk.Switch(halign=Gtk.Align.START, active=saved.enabled)
+        texts.bind(
+            lambda text: enabled.update_property([Gtk.AccessibleProperty.LABEL], [text]),
+            "Use a proxy server",
+        )
+        proxy.append(enabled)
+
+        grid = Gtk.Grid(column_spacing=6, row_spacing=4)
+        address = Gtk.Entry(hexpand=True, width_chars=13, placeholder_text="proxy.example.com", text=saved.address)
+        port = Gtk.Entry(width_chars=5, input_purpose=Gtk.InputPurpose.DIGITS, placeholder_text="443")
+        if saved.port is not None:
+            port.set_text(str(saved.port))
+        username = Gtk.Entry(hexpand=True, width_chars=13, max_length=1024, text=saved.username)
+        password = Gtk.Entry(hexpand=True, width_chars=13, max_length=1024, visibility=False, text=saved.password)
+        for row, (title, entry) in enumerate((
+            ("Address:", address), ("Port:", port), ("Username:", username), ("Password:", password),
+        )):
+            grid.attach(texts.label(title), 0, row, 1, 1)
+            texts.bind(lambda text, field=entry: field.update_property([Gtk.AccessibleProperty.LABEL], [text]), title)
+            grid.attach(entry, 1, row, 1, 1)
+        notice = Gtk.Label(xalign=0, wrap=True, max_width_chars=31)
+
+        def refresh_notice() -> None:
+            notice.set_text(self.diagnostic(message) or "")
+
+        def persist(settings: ProxySettings) -> bool:
+            nonlocal saved, message
+            if settings == saved:
+                return True
+            try:
+                save_proxy(directory, settings)
+            except OSError as problem:
+                message = str(problem)
+                refresh_notice()
+                return False
+            saved = settings
+            if self.status.state in ("online", "connecting"):
+                enabled.set_sensitive(False)
+                grid.set_sensitive(False)
+                message = "Applying proxy settings…"
+                self.backend.request(("reconnect",), reconnected)
+            else:
+                message = "Proxy settings saved."
+            refresh_notice()
+            return True
+
+        def reconnected(_result: dict[str, Any] | None, problem: str | None) -> None:
+            nonlocal message
+            enabled.set_sensitive(True)
+            grid.set_sensitive(enabled.get_active())
+            message = problem or "Proxy settings saved."
+            refresh_notice()
+            self._fetch_status()
+
+        def apply() -> None:
+            nonlocal message
+            if not enabled.get_active():
+                return
+            try:
+                value = port.get_text()
+                number = int(value) if len(value) <= 5 and value.isdecimal() else None
+                settings = ProxySettings(True, address.get_text(), number, username.get_text(), password.get_text())
+            except ValueError as problem:
+                message = str(problem)
+                refresh_notice()
+            else:
+                persist(settings)
+
+        save = button("", apply, css="dialog-action")
+        save.set_halign(Gtk.Align.END)
+        texts.bind(save.set_label, "Save")
+        grid.attach(save, 1, 4, 1, 1)
+        grid.set_sensitive(saved.enabled)
+
+        def toggled(switch: Gtk.Switch, _property: Any) -> None:
+            active = switch.get_active()
+            if not active and saved.enabled and not persist(replace(saved, enabled=False)):
+                switch.set_active(True)
+                return
+            grid.set_sensitive(active and switch.get_sensitive())
+
+        enabled.connect("notify::active", toggled)
+        proxy.append(grid)
+        proxy.append(notice)
+        refresh_notice()
+        return proxy, refresh_notice
 
     def _language_page(self, texts: TextBindings, refresh_language: Callable[[], None]) -> Gtk.Box:
         language = vertical_box(css="settings-page", spacing=4)
