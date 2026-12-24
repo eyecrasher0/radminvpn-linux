@@ -24,11 +24,12 @@ ASSETS = {
     "arch": "radminvpn-linux-arch.pkg.tar.zst",
     "debian": "radminvpn-linux-debian.deb",
     "portable": "radminvpn-linux-portable.tar.gz",
+    "appimage": "radminvpn-linux-x86_64.AppImage",
 }
 VERSION = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}")
 SHA256 = re.compile(r"sha256:([0-9a-fA-F]{64})")
 MAX_METADATA = 1024 * 1024
-MAX_DOWNLOAD = 32 * 1024 * 1024
+MAX_DOWNLOAD = 192 * 1024 * 1024
 MAX_UNPACKED = 64 * 1024 * 1024
 CHECK_FAILED = "Could not check for updates."
 
@@ -55,6 +56,8 @@ def fetch(url, accept):
 
 
 def installation_kind():
+    if "APPIMAGE" in os.environ:
+        return "appimage"
     if Path(__file__).resolve().parent.parent == PACKAGE_ROOT:
         if Path("/usr/bin/pacman").is_file():
             return "arch"
@@ -205,8 +208,20 @@ def install_portable(update, archive):
         raise
 
 
+def install_appimage(update):
+    target = Path(os.environ["APPIMAGE"]).resolve()
+    with tempfile.TemporaryDirectory(prefix=".radminvpn-update-", dir=target.parent) as directory:
+        archive = Path(directory) / target.name
+        download(update, archive)
+        archive.chmod(0o755)
+        archive.replace(target)
+    return target
+
+
 def install_update(update):
     try:
+        if update.kind == "appimage":
+            return install_appimage(update)
         with tempfile.TemporaryDirectory(prefix="radminvpn-update-") as directory:
             archive = Path(directory) / ASSETS[update.kind]
             download(update, archive)

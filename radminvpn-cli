@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+project=$(dirname -- "$(readlink -f -- "$0")")
+if [ "$project" = /usr/bin ]; then
+    project=/usr/lib/radminvpn-linux
+fi
+PYTHONPATH=$project
+export PYTHONPATH
+exec /usr/bin/python3 -P -m radminvpn.console "$@"

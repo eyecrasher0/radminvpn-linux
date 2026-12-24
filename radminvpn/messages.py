@@ -120,3 +120,5 @@ class Network:
     name: str
     role: int
     peers: dict
+    conversation: int = 0
+    gaming: bool | None = None

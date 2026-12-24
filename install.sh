@@ -17,12 +17,21 @@ case "${1:-}" in
             printf '%s\n' 'The Linux TAP helper is already installed.'
             exit 0
         fi
-        "$@" -D -o root -g root -m 0755 -- "$project/radminvpn/_tap_helper.py" "$helper"
+        staged=$(mktemp)
+        trap 'rm -f -- "$staged"' EXIT HUP INT TERM
+        cat "$project/radminvpn/_tap_helper.py" > "$staged"
+        "$@" -D -o root -g root -m 0755 -- "$staged" "$helper"
         printf '%s\n' 'Installed the Linux TAP helper.'
         exit 0
         ;;
     -h|--help)
-        printf '%s\n' 'install.sh adds RadminVPN Linux to your application menu.' 'install.sh --tap-helper installs the system TAP helper.'
+        printf '%s\n' 'install.sh adds RadminVPN Linux to your application menu.' 'install.sh --tap-helper installs the system TAP helper.' 'install.sh --cli adds only the radminvpn terminal command.'
+        exit 0
+        ;;
+    --cli)
+        mkdir -p -- "$HOME/.local/bin"
+        ln -sfn -- "$project/radminvpn-cli" "$HOME/.local/bin/radminvpn"
+        printf '%s\n' 'Added the radminvpn command to ~/.local/bin.'
         exit 0
         ;;
     '') ;;
@@ -53,3 +62,4 @@ done < "$project/$app_id.desktop" > "$temporary"
 chmod 644 "$temporary"
 mv -f -- "$temporary" "$destination"
 printf '%s\n' 'Added RadminVPN Linux to the application menu.'
+sh "$project/install.sh" --cli

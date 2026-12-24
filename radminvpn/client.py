@@ -30,6 +30,7 @@ class VpnClient:
         self.tap = None
         self.control_tasks = ()
         self.eligible = {}
+        self.unrestricted = set()
         self.workers = {}
         self.retiring = set()
         self.links = {}
@@ -52,6 +53,7 @@ class VpnClient:
                 asyncio.create_task(self.control.read_events(self.on_signal, self.refresh)),
                 asyncio.create_task(self.control.heartbeat()),
             )
+            self.control.chat.start()
             if not self.no_tap:
                 self.tap = await Tap.open(self.identity.ip)
                 self.addresses = await local_addresses(self.control.channel, self.tap.name)
@@ -68,7 +70,7 @@ class VpnClient:
     async def attach(self):
         for delay in (1, 3, None):
             try:
-                return await asyncio.wait_for(Control.attach(self.identity, proxy=self.proxy), 15)
+                return await asyncio.wait_for(Control.attach(self.identity, proxy=self.proxy, directory=self.directory), 15)
             except (OSError, ProtocolError):
                 if delay is None:
                     raise
@@ -80,6 +82,8 @@ class VpnClient:
             task.result()
 
     async def close(self):
+        if self.control:
+            self.control.chat.close()
         if self.tap:
             asyncio.get_running_loop().remove_reader(self.tap.fd)
         for timer in self.retry.values():
@@ -148,6 +152,9 @@ class VpnClient:
         if self.tap is None:
             return
         self.eligible = self.control.roster.active_peers(self.disabled)
+        self.unrestricted = self.control.roster.unrestricted_peers(self.disabled)
+        for rid, link in self.links.items():
+            link.set_filtered(rid not in self.unrestricted)
         self.activate_offers()
         for rid, (task, _) in list(self.workers.items()):
             if rid not in self.eligible:
@@ -246,7 +253,7 @@ class VpnClient:
                 if peer.rid not in self.eligible:
                     return
                 stream, mac, path = await attempt.run()
-            link = Link(stream, mac, path, self.deliver)
+            link = Link(stream, mac, path, self.deliver, peer.rid not in self.unrestricted)
             self.links[peer.rid] = link
             link.enqueue(arp_announcement(self.identity.ip, self.tap.mac))
             await link.run()

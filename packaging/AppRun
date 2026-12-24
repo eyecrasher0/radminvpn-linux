@@ -1,0 +1,28 @@
+#!/bin/sh
+here=${APPDIR:-$(dirname -- "$(readlink -f -- "$0")")}
+export APPDIR="$here"
+project=$here/usr/lib/radminvpn-linux
+command=$(basename -- "${ARGV0:-AppRun}")
+
+case "${1:-}" in
+    --install)
+        set -eu
+        sh "$project/install.sh" --tap-helper
+        data=${XDG_DATA_HOME:-$HOME/.local/share}
+        id=io.github.eyecrasher.RadminVPN
+        mkdir -p -- "$data/applications" "$data/icons/hicolor/scalable/apps" "$HOME/.local/bin"
+        cat "$project/radminvpn/assets/shield.svg" > "$data/icons/hicolor/scalable/apps/$id.svg"
+        sed "s|^Exec=.*|Exec=\"$APPIMAGE\"|" "$here/$id.desktop" > "$data/applications/$id.desktop"
+        ln -sfn -- "$APPIMAGE" "$HOME/.local/bin/radminvpn"
+        exit 0
+        ;;
+    cli)
+        shift
+        exec "$here/usr/bin/python3" -m radminvpn.console "$@"
+        ;;
+esac
+if [ "$command" = radminvpn ]; then
+    exec "$here/usr/bin/python3" -m radminvpn.console "$@"
+fi
+sh "$project/install.sh" --tap-helper >/dev/null 2>&1 || true
+exec "$here/usr/bin/python3" "$here/usr/lib/radminvpn-linux/start.py" "$@"

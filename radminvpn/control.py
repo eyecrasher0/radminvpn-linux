@@ -8,6 +8,7 @@ import socket
 import struct
 
 from .codec import ProtocolError
+from .conversations import CONVERSATION, Conversations
 from .messages import (
     AUTH_MESSAGE, AUTH_SEQUENCE, DEVICE, GUID, NETWORK_NAME, REQUEST, RID, STATUS,
     VIRTUAL_IP, Fields, Member, Network, message, number, text, tlv,
@@ -30,6 +31,8 @@ CONTEXT = 0x0100034A
 ERROR = 0x010001D2
 DISCONNECT = 0x0000123B
 CURSOR = 0x0200030F
+NETWORK_FLAGS = 0x010003A3
+NETWORK_PUBLIC = 0x0B00033F
 MANAGEMENT_ACTIONS = {"create": 1, "leave": 3, "kick": 4, "delete": 7, "grant-admin": 8, "revoke-admin": 9}
 
 log = logging.getLogger("radminvpn.service.registration")
@@ -173,6 +176,12 @@ def network_guid(fields):
     return value
 
 
+def gaming_network(fields, default):
+    if fields.get(NETWORK_FLAGS) is None and fields.get(NETWORK_PUBLIC) is None:
+        return default
+    return bool(fields.integer(NETWORK_FLAGS, default=0) & 1 or fields.integer(NETWORK_PUBLIC, default=0))
+
+
 def ues_hosts(fields):
     body = fields.get(0x00001340)
     if body is None:
@@ -212,12 +221,14 @@ class Roster:
         self.networks = {}
         self.peers = {}
 
-    def remember_network(self, fields, default_role=1):
+    def remember_network(self, fields, default_role=1, gaming=None):
         guid = network_guid(fields)
         current = self.networks.get(guid)
         roles = current.peers if current else {}
         role = fields.integer(OWN_ROLE, default=current.role if current else default_role)
-        network = Network(guid, fields.string(NETWORK_NAME), role, roles)
+        conversation = fields.integer(CONVERSATION, 8, default=current.conversation if current else 0)
+        gaming = gaming_network(fields, current.gaming if current else gaming)
+        network = Network(guid, fields.string(NETWORK_NAME), role, roles, conversation, gaming)
         self.networks[guid] = network
         return network
 
@@ -238,7 +249,7 @@ class Roster:
             self.networks.clear()
             self.peers.clear()
         for entry in fields.records(0x00001315):
-            self.remember_network(entry)
+            self.remember_network(entry, gaming=None if merge else False)
         for entry in fields.records(0x00001317):
             rid = entry.integer(RID, 8)
             peer = parse_member(entry, previous.get(rid))
@@ -251,6 +262,11 @@ class Roster:
         approvals = set()
         for entry in fields.records(0x00001323):
             self.remember_network(entry)
+        for entry in fields.records(0x00001329):
+            network = self.networks.get(network_guid(entry))
+            if network is not None:
+                network.conversation = entry.integer(CONVERSATION, 8, default=network.conversation)
+                network.gaming = gaming_network(entry, network.gaming)
         for entry in fields.records(0x0000131E):
             rid = entry.integer(RID, 8)
             if rid != self.rid and entry.get(VIRTUAL_IP) is not None:
@@ -288,6 +304,14 @@ class Roster:
             if role and rid in self.peers and self.peers[rid].online and self.peers[rid].coordinator
         }
 
+    def unrestricted_peers(self, disabled=()):
+        return {
+            rid
+            for network in self.networks.values()
+            if network.role and network.gaming is False and network.guid.hex() not in disabled
+            for rid, role in network.peers.items() if role
+        }
+
 
 def network_identity(name):
     value = UINT64
@@ -302,32 +326,35 @@ def network_identity(name):
 
 
 class Control:
-    def __init__(self, identity, channel):
+    def __init__(self, identity, channel, directory=None):
         self.identity = identity
         self.channel = channel
         self.roster = Roster(identity.rid)
         self.pending = None
         self.sequence = 0
         self.ues = ()
+        self.chat = Conversations(self, directory)
 
     def next_request(self):
         self.sequence = self.sequence % (0x7FFFFFFF - 101) + 1
         return self.sequence + 100, self.sequence
 
     @classmethod
-    async def attach(cls, identity, *, proxy=None):
+    async def attach(cls, identity, *, proxy=None, directory=None):
         channel = await open_control_channel(
             identity.home, CONTROL_PORT, 4, identity.rid, bytes.fromhex(identity.credential),
             proxy=proxy,
         )
         try:
             await channel.send(login(identity.name))
-            control = cls(identity, channel)
+            control = cls(identity, channel, directory)
             while True:
                 fields = Fields(await channel.receive())
                 operation = fields.server_op()
                 if operation == 38:
-                    control.roster.snapshot(fields.nested(ROSTER))
+                    roster = fields.nested(ROSTER)
+                    control.roster.snapshot(roster)
+                    control.chat.update_roster(roster, snapshot=True)
                     return control
                 if operation == 21:
                     control.ues = ues_hosts(fields)
@@ -346,10 +373,22 @@ class Control:
             if operation == 16:
                 raise ProtocolError(f"The VPN server disconnected the device ({disconnect_detail(fields)})")
             if operation == 38:
-                self.roster.snapshot(fields.nested(ROSTER))
+                roster = fields.nested(ROSTER)
+                self.roster.snapshot(roster)
+                self.chat.update_roster(roster, snapshot=True)
                 refresh()
+            if operation in (47, 48):
+                try:
+                    if operation == 47:
+                        self.chat.on_reply(fields)
+                    else:
+                        self.chat.on_events(fields)
+                except ProtocolError as error:
+                    log.debug("Chat message ignored: %s", error)
             if operation in (41, 42):
-                approvals = self.roster.update(fields.nested(0x0000131F))
+                changes = fields.nested(0x0000131F)
+                approvals = self.roster.update(changes)
+                self.chat.update_roster(changes)
                 refresh()
                 if operation == 42 and self.pending is not None:
                     self.pending.put_nowait((operation, approvals))
@@ -418,12 +457,14 @@ class Control:
                 if created.string(NETWORK_NAME) != name:
                     raise ProtocolError("The server confirmed the creation of a different network")
                 self.roster.remember_network(created, default_role=2)
+                self.chat.touch()
             else:
                 if network_guid(entry) != network.guid or (member is not None and entry.integer(RID, 8) != member):
                     raise ProtocolError("The server confirmed an action for a different network or member")
                 current = self.roster.networks.get(network.guid)
                 if member is None:
                     self.roster.networks.pop(network.guid, None)
+                    self.chat.touch()
                 elif current is not None and member in current.peers:
                     if command == "kick":
                         current.peers.pop(member)
@@ -438,7 +479,7 @@ class Control:
         async def send(payload):
             await self.channel.send(message(39, tlv(0x0000131C, payload + number(AUTH_SEQUENCE, sequence))))
 
-        payload = text(NETWORK_NAME, name) + number(0x0B00033F, int(public))
+        payload = text(NETWORK_NAME, name) + number(NETWORK_PUBLIC, int(public))
         if exchange is not None:
             payload += tlv(AUTH_MESSAGE, exchange.hello())
         await send(payload + number(REQUEST, request_id, 8))
@@ -483,6 +524,7 @@ class Control:
                 role = entry.integer(OWN_ROLE, default=1)
                 if role == 0 or network_guid(entry) in approvals:
                     self.roster.snapshot(completed, merge=True)
+                    self.chat.update_roster(completed)
                     return {"name": name, "pending": role == 0}
 
     @staticmethod

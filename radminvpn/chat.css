@@ -1,0 +1,285 @@
+.chat-window {
+    font-size: 14px;
+    background-color: @chat_gap;
+}
+
+.chat-window .chat-panes {
+    padding: 5px;
+    background-color: @chat_gap;
+}
+
+.chat-window .chat-panel {
+    background-color: @chat_panel;
+    border-radius: 6px;
+    color: @text;
+}
+
+.chat-window .chat-center {
+    background-color: @chat_canvas;
+    border-radius: 6px;
+}
+
+.chat-window .chat-sidebar {
+    padding: 4px 0;
+}
+
+.chat-window .chat-sidebar > label {
+    padding: 4px 12px;
+}
+
+.chat-window .chat-section title {
+    min-height: 26px;
+    padding: 2px 6px;
+}
+
+.chat-window .chat-section title > expander {
+    min-width: 14px;
+    min-height: 14px;
+    margin-right: 6px;
+    color: #42c8ea;
+    -gtk-icon-source: -gtk-recolor(url("assets/chat-chevron-symbolic.svg"));
+}
+
+.chat-window .chat-section title > expander:not(:checked) {
+    -gtk-icon-transform: rotate(-90deg);
+}
+
+.chat-window .chat-conversations {
+    background-color: transparent;
+    color: @text;
+}
+
+.chat-window .chat-conversation {
+    min-height: 40px;
+    padding: 0 10px 0 0;
+    border-radius: 0;
+}
+
+.chat-window .chat-conversation:hover {
+    background-color: alpha(@chat_selection, 0.5);
+    color: @text;
+}
+
+.chat-window .chat-conversation:selected {
+    background-color: @chat_selection;
+    color: @text;
+}
+
+.chat-window .chat-conversation:selected .chat-name {
+    font-weight: bold;
+}
+
+.chat-window .chat-avatar {
+    color: @chat_panel;
+}
+
+.chat-window .chat-group-icon {
+    color: @chat_muted;
+}
+
+.chat-window .chat-unread {
+    min-width: 5px;
+    min-height: 10px;
+    border-radius: 0 5px 5px 0;
+    background-color: @text;
+}
+.chat-window .chat-conversation.is-unread .chat-name {
+    font-weight: bold;
+}
+
+.chat-window .chat-heading {
+    min-height: 42px;
+    padding: 0 8px 0 20px;
+    box-shadow: 0 1px 4px alpha(#000, 0.25);
+}
+
+.chat-window .chat-title {
+    font-size: 15px;
+}
+
+.chat-window .chat-subtitle {
+    font-size: 12px;
+    opacity: 0.85;
+}
+
+.chat-window .chat-notice {
+    padding: 12px;
+}
+
+.chat-window .chat-timeline {
+    padding: 34px 13px 12px;
+}
+
+.chat-window .chat-system-event {
+    padding: 2px 8px;
+    border-radius: 10px;
+    background-color: @chat_panel;
+    font-size: 13px;
+}
+
+.chat-window .chat-author {
+    font-weight: bold;
+}
+
+.chat-window .chat-time {
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.chat-window .chat-text {
+    font-size: 15px;
+}
+
+.chat-window .chat-date {
+    color: @chat_muted;
+    font-size: 11px;
+}
+
+.chat-window .chat-date separator {
+    min-height: 1px;
+    background-color: alpha(@chat_muted, 0.35);
+}
+
+.chat-window .chat-muted {
+    color: @chat_muted;
+    font-size: 12px;
+}
+
+.chat-window .chat-error {
+    color: #d0525a;
+    font-size: 12px;
+}
+
+.chat-window .chat-message-state {
+    color: @chat_muted;
+    font-size: 11px;
+    letter-spacing: -5px;
+    padding-right: 5px;
+}
+
+.chat-window .chat-message-state.is-read {
+    color: #2196f3;
+}
+
+.chat-window .chat-composer {
+    padding: 6px 12px;
+    box-shadow: 0 -1px 4px alpha(#000, 0.15);
+}
+
+.vpn-dialog.chat-window .chat-composer.chat-panel entry {
+    min-height: 30px;
+    padding: 0;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    color: @text;
+    font-size: 16px;
+}
+
+.vpn-dialog.chat-window .chat-composer.chat-panel entry > text > placeholder {
+    color: @chat_muted;
+}
+
+.chat-window .chat-identity {
+    min-height: 58px;
+    padding: 6px 10px;
+    border-bottom: 1px solid alpha(@chat_muted, 0.3);
+}
+
+.chat-window .chat-detail-name {
+    font-size: 16px;
+}
+
+.chat-window .chat-detail-row {
+    min-height: 40px;
+    padding: 0 12px;
+}
+
+.chat-window .chat-detail-row:nth-child(2) {
+    border-bottom: 1px solid alpha(@chat_muted, 0.3);
+}
+
+.chat-window .chat-member {
+    min-height: 49px;
+    padding: 0 10px;
+}
+
+.chat-window .chat-admin {
+    color: #3d8fd1;
+    font-size: 12px;
+}
+
+.chat-window switch {
+    min-width: 34px;
+    min-height: 14px;
+    padding: 0;
+    margin: 0 4px;
+    border: none;
+    border-radius: 8px;
+    box-shadow: none;
+    background: alpha(@chat_muted, 0.5);
+}
+
+.chat-window switch:checked {
+    background: #236298;
+}
+
+.chat-window switch > image {
+    color: transparent;
+    -gtk-icon-size: 1px;
+}
+
+.chat-window switch > slider {
+    min-width: 18px;
+    min-height: 18px;
+    margin: -2px;
+    border: none;
+    border-radius: 9px;
+    box-shadow: none;
+    background: #c3ccd4;
+}
+
+.chat-window switch:checked > slider {
+    background: #2196f3;
+}
+
+.chat-window button.chat-tool,
+.chat-window menubutton.chat-tool > button {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border: none;
+    color: @chat_muted;
+}
+
+.chat-window button.chat-tool:hover,
+.chat-window button.chat-tool:checked,
+.chat-window button.chat-send:not(:disabled) {
+    color: #2196f3;
+}
+
+.chat-window .chat-emoji label {
+    font-size: 21px;
+    filter: grayscale(1);
+}
+
+.chat-window .chat-emoji > button:hover label,
+.chat-window .chat-emoji > button:checked label {
+    filter: none;
+}
+
+.chat-window button.chat-tool:disabled {
+    opacity: 0.5;
+}
+
+.chat-window button.chat-block {
+    margin: 0 0 8px 12px;
+    color: #d0444c;
+}
+
+.chat-window button.chat-block:hover {
+    color: #ee5b63;
+}

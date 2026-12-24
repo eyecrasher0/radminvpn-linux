@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from ipaddress import IPv4Address
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import gi
 
@@ -19,10 +19,15 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from . import i18n
+from .chat import ConversationRef
+from .chat_service import ServiceChat
 from .notifications import DesktopNotifications
 from .proxy import ProxySettings, read_proxy, save_proxy
 from .storage import default_directory, private_json, save_private_json
 from .update import Update, install_update, latest_update
+
+if TYPE_CHECKING:
+    from .chat_window import ChatWindow
 
 APP_ID = "io.github.eyecrasher.RadminVPN"
 APP_TITLE = "RadminVPN Linux"
@@ -241,6 +246,8 @@ def window_control(text: str, action: Callable[[], None], texts: TextBindings) -
         if text == "Minimize":
             ctx.move_to(-4, 0)
             ctx.line_to(4, 0)
+        elif text == "Maximize":
+            ctx.rectangle(-3.5, -3.5, 7, 7)
         else:
             ctx.move_to(-3.5, -3.5)
             ctx.line_to(3.5, 3.5)
@@ -260,12 +267,18 @@ def window_control(text: str, action: Callable[[], None], texts: TextBindings) -
     return control
 
 
-def titlebar(window: Gtk.Window, title: Gtk.Widget, texts: TextBindings, *, main: bool = False) -> Gtk.WindowHandle:
+def titlebar(
+    window: Gtk.Window, title: Gtk.Widget, texts: TextBindings, *, main: bool = False, resizable: bool = False
+) -> Gtk.WindowHandle:
     header = Gtk.WindowHandle(css_classes=["vpn-header"] if main else ["vpn-header", "dialog-header"])
     layout = Gtk.CenterBox()
     controls = Gtk.Box(spacing=1)
-    if main:
+    if main or resizable:
         controls.append(window_control("Minimize", window.minimize, texts))
+    if resizable:
+        controls.append(window_control(
+            "Maximize", lambda: window.unmaximize() if window.is_maximized() else window.maximize(), texts
+        ))
     close = window_control("Close", window.close, texts)
     window.bind_property("deletable", close, "visible", GObject.BindingFlags.SYNC_CREATE)
     controls.append(close)
@@ -373,6 +386,7 @@ class NetworkCard(Gtk.Box):
         self._texts = TextBindings(window.translate)
         self._peer_texts = TextBindings(window.translate)
         self._last_peers: tuple[Peer, ...] | None = None
+        self._message_items: list[Gtk.Button] = []
         self._peer_menus: list[tuple[Peer, tuple[Gtk.Button, ...], Gtk.Button, Gtk.Button]] = []
         self.header = Gtk.Box(css_classes=["network-header"])
         self.append(self.header)
@@ -388,7 +402,7 @@ class NetworkCard(Gtk.Box):
         self.header.append(toggle)
 
         menu = Menu(self._texts, asset("chat.svg", 12, 12), "Network Actions", "network-menu")
-        menu.add("Open Chat")
+        self.chat = menu.add("Open Chat", lambda: window.open_network_chat(self.network.name))
         menu.separator()
         self.enable = menu.add("Enable Network", lambda: self._change_access(True))
         self.disable = menu.add("Disable Network", lambda: self._change_access(False))
@@ -447,6 +461,7 @@ class NetworkCard(Gtk.Box):
             while child := self.peers.get_first_child():
                 self.peers.remove(child)
             self._peer_menus.clear()
+            self._message_items.clear()
             self._peer_texts.clear()
             for peer in network.peers:
                 self.peers.append(self._peer_row(peer))
@@ -459,8 +474,9 @@ class NetworkCard(Gtk.Box):
 
     def sync_actions(self) -> None:
         can_edit = self.window.can_edit_networks
-        for item in (self.enable, self.disable, self.leave, self.delete):
+        for item in (self.enable, self.disable, self.leave, self.delete, *self._message_items):
             item.set_sensitive(can_edit)
+        self.chat.set_sensitive(can_edit and self.network.role != "pending")
         for peer, online_actions, admin, kick in self._peer_menus:
             reachable = can_edit and self.window.status.tap and self.network.enabled and peer.online
             for action in online_actions:
@@ -482,6 +498,8 @@ class NetworkCard(Gtk.Box):
         menu = Menu(self._peer_texts, body, peer.name, "peer-menu", translate_description=False)
         self._peer_texts.bind(menu.set_tooltip_text, peer.transport or ("Online" if peer.online else "Offline"))
         menu.attach_context(menu, lambda: self.window.select_network(self))
+        message = menu.add("Message", lambda: self.window.open_peer_chat(peer.ip))
+        self._message_items.append(message)
         menu.add("Copy IP Address", lambda: self.window.copy(peer.ip))
         menu.separator()
         ping = menu.add("Ping", lambda: self.window.ping(peer.ip))
@@ -552,6 +570,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._cards: dict[str, NetworkCard] = {}
         self._selected: NetworkCard | None = None
         self._power_connected = False
+        self._chat_window: ChatWindow | None = None
         self.connect("close-request", self._closing)
 
         logo = asset("title.svg", 120, 23)
@@ -621,6 +640,7 @@ class MainWindow(Gtk.ApplicationWindow):
             application.set_accels_for_action(f"win.{name}", [key])
         self._sync()
         self._poll_source = GLib.timeout_add_seconds(4, self._poll)
+        self._chat = ServiceChat(backend.directory, self._chat_received, self._show_unread)
         self._fetch_status()
         self.connect("notify::is-active", self._enable_resize)
 
@@ -656,7 +676,8 @@ class MainWindow(Gtk.ApplicationWindow):
         strip.append(help_menu)
         strip.append(Gtk.Box(hexpand=True))
         chat = Menu(self._texts, asset("chat.svg", 12, 12), "Chat", "chat-menu")
-        chat.add("Open Chat")
+        chat.add("Open Chat", self.open_chat)
+        self.chat_menu = chat
         strip.append(chat)
         return strip
 
@@ -714,7 +735,47 @@ class MainWindow(Gtk.ApplicationWindow):
             return True
         self._closed = True
         GLib.source_remove(self._poll_source)
+        self._chat.close()
+        if self._chat_window is not None:
+            self._chat_window.close()
         return False
+
+    def open_chat(self, ref: ConversationRef | None = None) -> None:
+        if self._chat_window is None:
+            from .chat_window import ChatWindow
+
+            self._chat_window = ChatWindow(self.get_application(), self._chat, self.translate)
+            self._chat_window.connect("close-request", self._chat_closed)
+        if ref is not None:
+            self._chat_window.open_conversation(ref)
+        self._chat_window.present()
+
+    def _chat_closed(self, _window: Gtk.Window) -> bool:
+        self._chat_window = None
+        return False
+
+    def open_network_chat(self, name: str) -> None:
+        self.open_chat(self._chat.group(name))
+
+    def open_peer_chat(self, address: str) -> None:
+        def opened(ref: ConversationRef | None, error: str | None) -> None:
+            if ref is None:
+                self._show_error(error or "Could not open the conversation.")
+            else:
+                self.open_chat(ref)
+
+        self._chat.open_private(address, opened)
+
+    def _show_unread(self, count: int) -> None:
+        if count:
+            self.chat_menu.add_css_class("has-unread")
+        else:
+            self.chat_menu.remove_css_class("has-unread")
+
+    def _chat_received(self, event: dict[str, Any]) -> None:
+        window = self._chat_window
+        if window is None or not window.is_showing(event["conversation"]):
+            self.get_application().notify_message(event)
 
     def _poll(self) -> bool:
         if not self._status_pending:
@@ -1811,6 +1872,11 @@ class Application(Gtk.Application):
             "{member} joined the network “{network}”", member=joined.member, network=joined.network,
         )
         self.notifications.send(summary, joined.occurred_at)
+
+    def notify_message(self, event: dict[str, Any]) -> None:
+        sender = f"{event['author']} ({event['network']})" if event["network"] else event["author"]
+        text = " ".join(event["text"].split())
+        self.notifications.send(f"{sender}: {text if len(text) <= 160 else text[:159] + '…'}", event["occurred_at"])
 
     def diagnostic(self, message: str | None) -> str | None:
         return i18n.diagnostic(self.language, message)

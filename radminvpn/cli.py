@@ -84,6 +84,7 @@ def start_service(directory):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
+        close_fds="APPIMAGE" not in os.environ,
     )
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:

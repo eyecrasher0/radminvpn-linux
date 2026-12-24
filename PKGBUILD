@@ -1,5 +1,5 @@
 pkgname=radminvpn-linux
-pkgver=0.2.7
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Native Linux client for Radmin VPN networks'
 arch=('any')
@@ -11,6 +11,7 @@ optdepends=('polkit-gnome: authorization agent for standalone window managers'
 
 package() {
     install -Dm755 "$startdir/radminvpn-linux" "$pkgdir/usr/bin/radminvpn-linux"
+    install -Dm755 "$startdir/radminvpn-cli" "$pkgdir/usr/bin/radminvpn"
     install -Dm755 "$startdir/radminvpn/_tap_helper.py" "$pkgdir/usr/libexec/radminvpn-tap"
     install -Dm644 "$startdir/io.github.eyecrasher.RadminVPN.desktop" "$pkgdir/usr/share/applications/io.github.eyecrasher.RadminVPN.desktop"
     install -Dm644 "$startdir/radminvpn/assets/shield.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.eyecrasher.RadminVPN.svg"

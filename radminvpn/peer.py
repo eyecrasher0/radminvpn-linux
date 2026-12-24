@@ -9,6 +9,7 @@ from uuid import uuid4
 from .codec import ProtocolError, Reader
 from .control import CONTROL_PORT, login, ues_hosts
 from .messages import CONNECTION_ID, RID, STATUS, Fields, message, number, tlv
+from .packet_filter import frame_allowed
 from .wire import Channel, authenticate, open_control_channel, respond
 
 SERVICE_VERSION = 0x01000302
@@ -151,14 +152,25 @@ def arp_announcement(ip, mac):
 
 
 class Link:
-    def __init__(self, channel, mac, path, deliver):
+    def __init__(self, channel, mac, path, deliver, filtered=True):
         self.channel = channel
         self.mac = mac
         self.path = path
         self.deliver = deliver
+        self.filtered = filtered
         self.outgoing = asyncio.Queue(maxsize=128)
 
+    def set_filtered(self, filtered):
+        if filtered and not self.filtered:
+            for _ in range(self.outgoing.qsize()):
+                frame = self.outgoing.get_nowait()
+                if frame_allowed(frame):
+                    self.outgoing.put_nowait(frame)
+        self.filtered = filtered
+
     def enqueue(self, frame):
+        if self.filtered and not frame_allowed(frame):
+            return
         with suppress(asyncio.QueueFull):
             self.outgoing.put_nowait(frame)
 
@@ -167,7 +179,8 @@ class Link:
             body = await asyncio.wait_for(self.channel.receive(PEER_LIMIT), 50)
             if body.startswith(b"\0\0"):
                 for frame in ethernet_frames(body[2:]):
-                    self.deliver(self.mac, frame)
+                    if not self.filtered or frame_allowed(frame):
+                        self.deliver(self.mac, frame)
             elif len(body) == 6 and body.startswith(b"\0\3"):
                 await self.channel.send(b"\0\7" + body[2:])
 

@@ -6,6 +6,11 @@
 @define-color selection #2b5278;
 @define-color menu #293b4d;
 @define-color turquoise #42a6b9;
+@define-color chat_canvas #182533;
+@define-color chat_gap #16222f;
+@define-color chat_panel #252e3d;
+@define-color chat_selection #2b5278;
+@define-color chat_muted #8a97a6;
 
 .vpn-window,
 .vpn-dialog {
@@ -515,4 +520,8 @@ button.dialog-action:disabled {
 
 .language-muted {
     color: @muted;
+}
+
+.chat-menu.has-unread > button {
+    background-color: #2f86d6;
 }

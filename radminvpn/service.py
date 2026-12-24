@@ -104,6 +104,8 @@ class Service:
         command = data.get("command")
         if command == "status":
             return self.status(include_member_joins=data.get("member_joins") is True)
+        if isinstance(command, str) and command.startswith("chat-"):
+            return await self.chat(command, data)
         async with self.actions:
             if command == "connect":
                 if self.connection is None or self.connection.done():
@@ -167,6 +169,30 @@ class Service:
                 return await self.client.action(command, name, password)
             return await self.client.action(command, name, None)
 
+    async def chat(self, command, data):
+        if self.client is None or self.client.control is None or self.state != "online":
+            raise ValueError("Connect to the VPN first")
+        chat = self.client.control.chat
+        if command == "chat-watch":
+            wait = data.get("wait", 0)
+            if type(wait) is not int or not 0 <= wait <= 30:
+                raise ValueError("Invalid VPN command")
+            return await chat.watch(data.get("session"), data.get("revision"), wait)
+        if command == "chat-open":
+            return await chat.open(data.get("ip"))
+        conversation = chat.resolve(data.get("id"))
+        if command == "chat-history":
+            return await chat.history(conversation)
+        if command == "chat-send":
+            return await chat.send(conversation, data.get("text"))
+        if command == "chat-read":
+            return await chat.mark_read(conversation, data.get("through"))
+        if command == "chat-notifications" and type(data.get("enabled")) is bool:
+            return chat.set_notifications(conversation, data["enabled"])
+        if command == "chat-block" and type(data.get("blocked")) is bool:
+            return await chat.set_blocked(conversation, data["blocked"])
+        raise ValueError("Unknown VPN command")
+
     async def handle_request(self, reader, writer):
         try:
             client_socket = writer.get_extra_info("socket")
@@ -221,7 +247,7 @@ async def serve(directory):
         service = Service(directory)
         path = directory / "control.sock"
         path.unlink(missing_ok=True)
-        server = await asyncio.start_unix_server(service.handle_request, path, limit=16384)
+        server = await asyncio.start_unix_server(service.handle_request, path, limit=65536)
         try:
             os.chmod(path, 0o600)
             stopped = asyncio.Event()
@@ -230,6 +256,7 @@ async def serve(directory):
                 loop.add_signal_handler(kind, stopped.set)
             async with server:
                 await stopped.wait()
+                await service.disconnect()
         finally:
             await service.disconnect()
             path.unlink(missing_ok=True)
